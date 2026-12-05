@@ -15,7 +15,8 @@ pub struct Entry {
 
 pub enum Job {
     List(String),
-    Download { remote: String, local: PathBuf },
+    /// `name` comes from the server: checked with [`safe_local_name`] before use.
+    Download { remote: String, local_dir: PathBuf, name: String },
     Upload { local: PathBuf, remote: String },
     Mkdir(String),
     Delete { path: String, is_dir: bool },
@@ -88,6 +89,31 @@ impl Drop for Sftp {
 
 /// New remote folders get mode 493 (0o755).
 pub const NEW_DIR_MODE: u32 = 493;
+
+/// Suffix for a file that is still being transferred; renamed to the real name when complete.
+const PART: &str = ".termhub-part";
+
+/// Whether a file name sent by the server can be used as a file name here: one plain name,
+/// nothing that climbs out of the folder (`..`, `/`, `\`, a drive), no NTFS stream (`:`),
+/// no control characters, no reserved Windows device name.
+pub fn safe_local_name(name: &str) -> bool {
+    if name.is_empty() || name == "." || name == ".." || name.len() > 255 {
+        return false;
+    }
+    if name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+        return false;
+    }
+    // Windows quietly drops trailing dots and spaces ("x." is "x").
+    if name.ends_with('.') || name.ends_with(' ') {
+        return false;
+    }
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    !reserved
+}
 
 fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
@@ -192,34 +218,57 @@ async fn worker(
                     Err(e) => set_list(&cwd, Err(e)),
                 }
             }
-            Job::Download { remote, local } => {
+            Job::Download { remote, local_dir, name } => {
+                if !safe_local_name(&name) {
+                    done(format!("İndirilmedi: “{name}” bu bilgisayarda geçerli bir dosya adı değil"), false);
+                    continue;
+                }
+                let local = local_dir.join(&name);
+                // Written next to the target under a temporary name: an interrupted download
+                // leaves neither a half file nor a damaged older copy.
+                let part = local_dir.join(format!("{name}{PART}"));
                 busy(format!("İndiriliyor: {remote}"));
                 let r = async {
                     let mut f = sftp.open(remote.clone()).await.map_err(|e| e.to_string())?;
-                    let mut out = tokio::fs::File::create(&local).await.map_err(|e| e.to_string())?;
+                    let mut out = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
                     let n = tokio::io::copy(&mut f, &mut out).await.map_err(|e| e.to_string())?;
                     out.flush().await.map_err(|e| e.to_string())?;
+                    drop(out);
+                    tokio::fs::rename(&part, &local).await.map_err(|e| e.to_string())?;
                     Ok::<u64, String>(n)
                 }
                 .await;
                 match r {
                     Ok(n) => done(format!("İndirildi ({}): {}", human(n), local.display()), true),
-                    Err(e) => done(format!("İndirme hatası: {e}"), false),
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&part).await;
+                        done(format!("İndirme hatası: {e}"), true)
+                    }
                 }
             }
             Job::Upload { local, remote } => {
                 busy(format!("Yükleniyor: {}", local.display()));
+                let part = format!("{remote}{PART}");
                 let r = async {
                     let mut f = tokio::fs::File::open(&local).await.map_err(|e| e.to_string())?;
-                    let mut out = sftp.create(remote.clone()).await.map_err(|e| e.to_string())?;
+                    let mut out = sftp.create(part.clone()).await.map_err(|e| e.to_string())?;
                     let n = tokio::io::copy(&mut f, &mut out).await.map_err(|e| e.to_string())?;
                     out.shutdown().await.map_err(|e| e.to_string())?;
+                    drop(out);
+                    // SFTP v3 rename does not replace: the old file goes only once the new one is complete.
+                    if sftp.rename(part.clone(), remote.clone()).await.is_err() {
+                        let _ = sftp.remove_file(remote.clone()).await;
+                        sftp.rename(part.clone(), remote.clone()).await.map_err(|e| e.to_string())?;
+                    }
                     Ok::<u64, String>(n)
                 }
                 .await;
                 match r {
                     Ok(n) => done(format!("Yüklendi ({}): {remote}", human(n)), false),
-                    Err(e) => done(format!("Yükleme hatası: {e}"), false),
+                    Err(e) => {
+                        let _ = sftp.remove_file(part.clone()).await;
+                        done(format!("Yükleme hatası: {e}"), false)
+                    }
                 }
                 set_list(&cwd, list_remote(&sftp, cwd.clone()).await);
             }
@@ -321,4 +370,20 @@ pub fn list_local(dir: &Path) -> Vec<Entry> {
         .unwrap_or_default();
     v.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_local_name;
+
+    #[test]
+    fn server_names_cannot_leave_the_folder() {
+        for n in ["rapor.pdf", ".bashrc", "a b.txt", "çıktı-2026.tar.gz", "CONFIG.SYS", "com10"] {
+            assert!(safe_local_name(n), "{n}");
+        }
+        for n in ["", ".", "..", "../x", "..\\x", "a/b", "C:x", "C:\\Windows\\x", "x:stream", "nul", "NUL.txt",
+                  "com1", "LPT9.log", "x.", "x ", "a\nb", "a*b"] {
+            assert!(!safe_local_name(n), "{n}");
+        }
+    }
 }

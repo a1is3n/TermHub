@@ -180,17 +180,17 @@ pub(super) fn list_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, bu
     ui.add_space(6.0);
 }
 
-pub(super) fn file_list(ui: &mut egui::Ui, id: &str, entries: &[Entry], sel: &mut Option<usize>, mut open: impl FnMut(&Entry)) {
+pub(super) fn file_list(ui: &mut egui::Ui, id: &str, entries: &[Entry], sel: &mut Option<String>, mut open: impl FnMut(&Entry)) {
     egui::ScrollArea::vertical().id_salt(id).auto_shrink(false).show_rows(ui, 24.0, entries.len(), |ui, range| {
         for i in range {
             let e = &entries[i];
             let icon = if e.is_dir { "📁" } else { "📄" };
             let size = if e.is_dir { String::new() } else { sftp::human(e.size) };
-            let r = ui.add_sized([ui.available_width(), 22.0], egui::Button::selectable(*sel == Some(i), format!("{icon}  {}    {size}", e.name)));
+            let r = ui.add_sized([ui.available_width(), 22.0], egui::Button::selectable(sel.as_deref() == Some(e.name.as_str()), format!("{icon}  {}    {size}", e.name)));
             if r.double_clicked() && e.is_dir {
                 open(e);
             } else if r.clicked() {
-                *sel = Some(i);
+                *sel = Some(e.name.clone());
             }
         }
     });

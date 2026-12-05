@@ -52,25 +52,35 @@ impl Tunnel {
                 let listener = tokio::net::TcpListener::bind(("127.0.0.1", bind_port))
                     .await
                     .map_err(|e| format!("127.0.0.1:{bind_port} dinlenemedi: {e}"))?;
+                let open_msg = format!("Açık: 127.0.0.1:{bind_port} → {dest_host}:{dest_port}");
                 if let Ok(mut s) = sh.lock() {
-                    s.state = format!("Açık: 127.0.0.1:{bind_port} → {dest_host}:{dest_port}");
+                    s.state = open_msg.clone();
                 }
                 ctx.request_repaint();
                 let live = Arc::new(AtomicUsize::new(0));
                 let mut tick = tokio::time::interval(Duration::from_millis(200));
+                let keepalive = Duration::from_secs(target.keepalive.max(1) as u64);
+                let mut last_keepalive = tokio::time::Instant::now();
                 while !st.load(Ordering::Relaxed) {
                     tokio::select! {
                         acc = listener.accept() => {
-                            let Ok((mut sock, peer)) = acc else { continue };
+                            let Ok((mut sock, peer)) = acc else {
+                                // e.g. too many open sockets: don't spin.
+                                tokio::time::sleep(Duration::from_millis(200)).await;
+                                continue;
+                            };
                             let _ = sock.set_nodelay(true);
-                            let (h, dh, live, sh2, ctx2) = (handle.clone(), dest_host.clone(), live.clone(), sh.clone(), ctx.clone());
+                            let (h, dh, live, sh2, ctx2, ok_msg) = (handle.clone(), dest_host.clone(), live.clone(), sh.clone(), ctx.clone(), open_msg.clone());
                             tokio::spawn(async move {
                                 // One channel per connection, originator = the incoming peer;
                                 // a failure closes only this connection, the forward keeps listening.
                                 match h.channel_open_direct_tcpip(dh, dest_port as u32, peer.ip().to_string(), peer.port() as u32).await {
                                     Ok(ch) => {
                                         let n = live.fetch_add(1, Ordering::Relaxed) + 1;
-                                        if let Ok(mut s) = sh2.lock() { s.connections = n; }
+                                        if let Ok(mut s) = sh2.lock() {
+                                            s.connections = n;
+                                            s.state = ok_msg; // clears an earlier "unreachable"
+                                        }
                                         ctx2.request_repaint();
                                         let mut stream = ch.into_stream();
                                         let _ = tokio::io::copy_bidirectional(&mut sock, &mut stream).await;
@@ -85,7 +95,17 @@ impl Tunnel {
                                 }
                             });
                         }
-                        _ = tick.tick() => {}
+                        _ = tick.tick() => {
+                            if handle.is_closed() {
+                                return Err("SSH bağlantısı koptu".to_string());
+                            }
+                            if target.keepalive > 0 && last_keepalive.elapsed() >= keepalive {
+                                last_keepalive = tokio::time::Instant::now();
+                                if handle.send_keepalive(false).await.is_err() {
+                                    return Err("SSH bağlantısı koptu".to_string());
+                                }
+                            }
+                        }
                     }
                 }
                 let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "").await;

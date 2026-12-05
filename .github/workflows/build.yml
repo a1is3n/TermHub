@@ -32,6 +32,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
+          $ver = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($tag -ne "v$ver") { Write-Error "Etiket $tag, Cargo.toml sürümü $ver ile uyuşmuyor"; exit 1 }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/termhub.exe "dist/termhub-$tag-windows-x64.exe"
           Push-Location dist

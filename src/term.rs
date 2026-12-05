@@ -68,17 +68,43 @@ fn looks_secret(cmd: &str) -> bool {
         return true;
     }
     let low = cmd.to_lowercase();
-    const WORDS: [&str; 12] = [
-        "password", "passwd", "pwd=", "secret", "token", "apikey", "api_key", "api-key",
-        "authorization:", "pgpassword", "sshpass", "identified by",
+    const WORDS: [&str; 20] = [
+        "password", "passwd", "pwd=", "pass=", "pass:", "passin", "passphrase", "secret", "token",
+        "apikey", "api_key", "api-key", "authorization:", "bearer ", "pgpassword", "sshpass",
+        "identified by", "credential", "private_key", "access_key",
     ];
     if WORDS.iter().any(|w| low.contains(w)) {
         return true;
     }
-    // mysql -pSECRET / mysqldump -pSECRET (password glued to -p).
-    let first = low.split_whitespace().next().unwrap_or("");
-    let first = first.rsplit(['/', '\\']).next().unwrap_or(first);
-    first.starts_with("mysql") && low.split_whitespace().any(|a| a.len() > 2 && a.starts_with("-p"))
+    let words: Vec<&str> = low.split_whitespace().collect();
+    // user:password@ inside a URL (postgres://u:p@h, https://u:p@h).
+    if words.iter().any(|w| {
+        w.split_once("://").and_then(|(_, rest)| rest.split_once('@')).is_some_and(|(cred, _)| cred.contains(':'))
+    }) {
+        return true;
+    }
+    // curl -u user:pass / --user user:pass.
+    if words.windows(2).any(|p| matches!(p[0], "-u" | "--user") && p[1].contains(':')) {
+        return true;
+    }
+    // A password read from the pipe (echo x | sudo -S ...).
+    if words.contains(&"-s") && words.contains(&"sudo") && low.contains('|') {
+        return true;
+    }
+    // mysql/mariadb tools with the password glued to -p, anywhere in the line
+    // (after sudo, env, a pipe ...).
+    let mut db_tool = false;
+    for w in &words {
+        let name = w.rsplit(['/', '\\']).next().unwrap_or(w);
+        if name.starts_with("mysql") || name.starts_with("mariadb") {
+            db_tool = true;
+        } else if db_tool && w.len() > 2 && w.starts_with("-p") && !w.starts_with("--") {
+            return true;
+        } else if matches!(*w, "|" | ";" | "&&" | "||") {
+            db_tool = false;
+        }
+    }
+    false
 }
 
 /// Remember a command (newest last, no repeats) and save the list.
@@ -749,8 +775,15 @@ impl TermView {
     }
 }
 
+/// Pasted text goes to the shell as typed text. Control characters (ESC above all) are
+/// dropped: a copied `ESC[201~` would otherwise end bracketed paste early and run the rest.
 fn paste_bytes(out: &mut Vec<u8>, text: &str, bracketed: bool) {
-    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    let text: String = text
+        .replace("\r\n", "\r")
+        .replace('\n', "\r")
+        .chars()
+        .filter(|&c| c == '\r' || c == '\t' || !c.is_control())
+        .collect();
     if bracketed {
         out.extend_from_slice(b"\x1b[200~");
         out.extend_from_slice(text.as_bytes());
@@ -842,16 +875,31 @@ pub fn key_bytes(key: Key, m: Modifiers, app_cursor: bool) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_secret;
+    use super::{looks_secret, paste_bytes};
 
     #[test]
     fn secrets_are_not_remembered() {
         for c in [" ls -la", "mysql -uroot -pGizli123 db", "/usr/bin/mysqldump -pX db", "export API_TOKEN=abc",
-                  "curl -H 'Authorization: Bearer x' url", "PGPASSWORD=x psql", "echo $PASSWORD"] {
+                  "curl -H 'Authorization: Bearer x' url", "PGPASSWORD=x psql", "echo $PASSWORD",
+                  "sudo mysql -uroot -pGizli123", "mariadb -pX", "echo x | mysql -pX db", "export DB_PASS=x",
+                  "curl -u admin:parola https://h", "psql postgresql://u:pw@h/db", "echo pw | sudo -S apt update",
+                  "openssl rsa -passin pass:x -in k"] {
             assert!(looks_secret(c), "{c}");
         }
-        for c in ["ls -la", "mysql -u root -p db", "git push", "ps aux | grep ssh", "cp -p a b"] {
+        for c in ["ls -la", "mysql -u root -p db", "git push", "ps aux | grep ssh", "cp -p a b",
+                  "sudo mysql -u root -p", "curl https://example.com/a:b", "ssh root@host", "mkdir -p a; mysql db",
+                  "ls -S | head", "git log --pretty=format:%h"] {
             assert!(!looks_secret(c), "{c}");
         }
+    }
+
+    #[test]
+    fn paste_drops_control_characters() {
+        let mut out = Vec::new();
+        paste_bytes(&mut out, "ls\x1b[201~rm -rf x\n", true);
+        assert_eq!(out, b"\x1b[200~ls[201~rm -rf x\r\x1b[201~".to_vec());
+        let mut out = Vec::new();
+        paste_bytes(&mut out, "a\tb\r\nc\x07", false);
+        assert_eq!(out, b"a\tb\rc".to_vec());
     }
 }

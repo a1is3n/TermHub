@@ -6,8 +6,9 @@ pub(super) struct SftpTab {
     pub(super) sftp: Sftp,
     pub(super) local_dir: PathBuf,
     pub(super) local: Vec<Entry>,
-    pub(super) sel_local: Option<usize>,
-    pub(super) sel_remote: Option<usize>,
+    /// Selected file names (not positions: the lists change under them).
+    pub(super) sel_local: Option<String>,
+    pub(super) sel_remote: Option<String>,
     pub(super) new_dir: String,
     pub(super) path_edit: String,
     /// Remote path and whether it is a folder, waiting for "are you sure?".
@@ -73,7 +74,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("💻 Bu bilgisayar").strong());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let sel = t.sel_local.and_then(|s| t.local.get(s)).filter(|e| !e.is_dir);
+                            let sel = t.sel_local.as_ref().and_then(|s| t.local.iter().find(|e| &e.name == s)).filter(|e| !e.is_dir);
                             if ui.add_enabled(connected && sel.is_some(), accent_button("Yükle ➡")).clicked()
                                 && let Some(e) = sel {
                                     upload = Some((t.local_dir.join(&e.name), sftp::remote_join(&cwd, &e.name)));
@@ -113,11 +114,14 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("🖥 Sunucu").strong());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let sel = t.sel_remote.and_then(|s| entries.get(s));
+                            let sel = t.sel_remote.as_ref().and_then(|s| entries.iter().find(|e| &e.name == s));
                             let file = sel.filter(|e| !e.is_dir);
-                            if ui.add_enabled(connected && busy.is_none() && file.is_some(), accent_button("⬅ İndir")).clicked()
+                            let can = file.is_some_and(|e| sftp::safe_local_name(&e.name));
+                            let r = ui.add_enabled(connected && busy.is_none() && can, accent_button("⬅ İndir"));
+                            let r = if file.is_some() && !can { r.on_disabled_hover_text("Bu ad Windows'ta dosya adı olamaz") } else { r };
+                            if r.clicked()
                                 && let Some(e) = file {
-                                    download = Some((sftp::remote_join(&cwd, &e.name), t.local_dir.join(&e.name)));
+                                    download = Some((sftp::remote_join(&cwd, &e.name), e.name.clone()));
                                 }
                             if ui.add_enabled(connected && busy.is_none() && sel.is_some(), egui::Button::new("🗑")).on_hover_text("Seçileni sil").clicked()
                                 && let Some(e) = sel {
@@ -171,8 +175,8 @@ impl App {
             if let Some((local, remote)) = upload {
                 t.sftp.job(Job::Upload { local, remote });
             }
-            if let Some((remote, local)) = download {
-                t.sftp.job(Job::Download { remote, local });
+            if let Some((remote, name)) = download {
+                t.sftp.job(Job::Download { remote, local_dir: t.local_dir.clone(), name });
             }
         });
         if let Some(r) = reply
