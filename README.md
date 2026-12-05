@@ -34,6 +34,12 @@ yaklaşık 12 MB'lık `.exe`.
 - **Port yönlendirme**, **komut parçaları (snippets)**, **bilinen sunucular**, **kayıtlar**.
 - **Görünüm:** 22 koyu renk teması, yazı tipi seçimi (bilgisayardaki eş aralıklı fontlar + yerleşik Hack).
 
+## İndirme
+
+Hazır `termhub.exe`: [Releases](https://github.com/a1is3n/TermHub/releases) sayfası (Windows 10/11, x64).
+Kurulum gerekmez. Exe imzasız olduğu için Windows SmartScreen ilk açılışta uyarabilir:
+"Ek bilgi" → "Yine de çalıştır".
+
 ## Derleme
 
 Gerekenler: [Rust](https://rustup.rs) 1.95 ve üstü (2024 sürümü; eframe 0.37 bunu istiyor). Windows'ta MSVC araç takımı.
@@ -47,6 +53,8 @@ cargo clippy -- -D warnings
 
 GitHub Actions (`.github/workflows/build.yml`) her push'ta Windows'ta clippy, test ve derleme
 çalıştırır; `termhub.exe` iş akışının çıktılarına (artifact) eklenir.
+`v*` biçiminde bir etiket (ör. `v0.1.0`) push edilince aynı iş akışı GitHub Release'i açar ve
+`termhub-<sürüm>-windows-x64.exe` ile `SHA256SUMS.txt` dosyalarını ekler; release notu etiketin mesajından alınır.
 
 `cargo build` (dev profili) de tam optimizasyonla derler, böylece açılan sürüm de hızlıdır.
 Uygulama simgesi `assets/` içinde hazır; yeniden çizmek için `python tools/make_icon.py assets`.
