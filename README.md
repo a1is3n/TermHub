@@ -1,0 +1,114 @@
+# TermHub
+
+Rust ile yazılmış, hızlı ve hafif bir masaüstü SSH istemcisi ve terminal. Pencere ve arayüz
+[egui/eframe](https://github.com/emilk/egui) ile çiziliyor, SSH tarafı tamamen Rust
+([russh](https://github.com/Eugeny/russh)); Electron ya da tarayıcı motoru yok. Tek bir
+yaklaşık 12 MB'lık `.exe`.
+
+*A fast, lightweight desktop SSH client and terminal written in Rust (egui + russh). UI text is Turkish.*
+
+## Özellikler
+
+- **Kasa (sunucu listesi):** sunucuları gruplara ayırma, renk, arama; çift tıkla bağlan.
+- **Hızlı SSH (Ctrl+Shift+S, sekme çubuğundaki ⚡ SSH):** `kullanıcı@adres[:port]` yazıp
+  sunucuyu kaydetmeden bağlanma. Bu bağlantılar sadece "Son bağlantılar" listesinde durur.
+  Arama kutusuna `kullanıcı@adres` ya da `ssh kullanıcı@adres -p 2222` yazmak da aynı işi görür.
+- **Kimlik doğrulama:** şifre, özel anahtar (şifreli anahtarlar dahil), keyboard-interactive.
+  Sunucu anahtarı ilk bağlantıda sorulur ve hatırlanır, değişirse uyarı verilir.
+- **Eski sunucular:** ssh-rsa / ssh-dss sunucu anahtarı, SHA-1 anahtar değişimi, CBC şifreleme
+  ve hmac-sha1 de destekleniyor; bunlar listenin en sonunda, modern sunucularda güvenli olanlar seçilir.
+- **Yerel terminal (Ctrl+Shift+T):** PowerShell ya da ayarlardan seçilen kabuk (ConPTY).
+  PowerShell'de boş satırda Ctrl+D ile çıkılır.
+- **Sekmeler:** sürükleyerek sıralama, çift tıkla yeniden adlandırma, çoğaltma, orta tıkla kapatma.
+- **Bölmeler:** sınırsız sayıda sağa (Ctrl+Shift+D) ve aşağı (Ctrl+Shift+E) bölme, çizgileri
+  sürükleyerek boyutlandırma. `exit` yazılan bölme kendiliğinden kapanır, klavye yandakine geçer.
+- **Terminal:** seçince kopyalar; sağ tık yapıştırır; Shift+sağ tık menüyü açar; çift tık kelimeyi,
+  üç tık satırı seçer; seçim kaydırınca metnin üzerinde kalır ve kenara sürükleyince ekran kayar.
+  Kaydırma çubuğu, fare tekerleği, Shift+PageUp/PageDown. Ctrl+tekerlek yazı boyutu.
+- **Geçmişten öneri:** daha önce çalıştırılan bir komut silik olarak görünür, **→** ya da **End**
+  ile tamamlanır. **Tab** her zaman kabuğa gider (normal Linux tamamlama). Şifre gibi ekrana
+  yansımayan girişler hatırlanmaz; boşlukla başlayan komutlar ve parola/token içeren komutlar
+  (`mysql -pX`, `PGPASSWORD=…`, `Authorization:` …) da geçmişe yazılmaz.
+- **SFTP:** iki panelli dosya aktarımı (yerel ↔ sunucu); silmeden önce onay sorar, klasörleri
+  içindekilerle birlikte siler (bağlantıların hedefine dokunmaz).
+- **Port yönlendirme**, **komut parçaları (snippets)**, **bilinen sunucular**, **kayıtlar**.
+- **Görünüm:** 22 koyu renk teması, yazı tipi seçimi (bilgisayardaki eş aralıklı fontlar + yerleşik Hack).
+
+## Derleme
+
+Gerekenler: [Rust](https://rustup.rs) 1.95 ve üstü (2024 sürümü; eframe 0.37 bunu istiyor). Windows'ta MSVC araç takımı.
+
+```powershell
+cargo build --release
+# program: target\release\termhub.exe
+cargo test
+cargo clippy -- -D warnings
+```
+
+GitHub Actions (`.github/workflows/build.yml`) her push'ta Windows'ta clippy, test ve derleme
+çalıştırır; `termhub.exe` iş akışının çıktılarına (artifact) eklenir.
+
+`cargo build` (dev profili) de tam optimizasyonla derler, böylece açılan sürüm de hızlıdır.
+Uygulama simgesi `assets/` içinde hazır; yeniden çizmek için `python tools/make_icon.py assets`.
+
+Asıl hedef Windows. Kod Linux/macOS'ta da derlenecek şekilde yazıldı (şifre koruması orada
+yalnızca Windows'ta DPAPI ile yapılıyor), ama bu platformlarda denenmedi.
+
+## Veriler nerede
+
+Kodla birlikte **hiçbir kişisel veri yok**. Program çalışırken şunları kullanıcının klasörüne yazar:
+
+| Dosya | İçerik |
+|---|---|
+| `%APPDATA%\TermHub\data.json` | sunucular, anahtarlar, komut parçaları, yönlendirmeler, bilinen sunucular, kayıtlar, ayarlar, son hızlı bağlantılar |
+| `%APPDATA%\TermHub\history.txt` | komut geçmişi (silik öneriler için) |
+
+Kayıtlı şifreler ve anahtar şifreleri Windows DPAPI ile (o kullanıcıya bağlı) şifrelenir.
+Windows dışında DPAPI yok: orada şifreler `data.json` içinde **şifrelenmeden** (hex) durur.
+
+`data.json` bozuksa program onu silmez: `data.json.bozuk-<tarih>` adıyla kenara alır, boş kasa
+ile açılır ve bunu bir uyarıyla söyler. Dosya hiç okunamıyorsa (örneğin izin hatası) o oturumda
+hiçbir şey kaydedilmez.
+
+## Kod yapısı
+
+| Dosya | Ne yapar |
+|---|---|
+| `src/main.rs` | Başlangıç, pencere ayarları, `--screenshot` ve `--probe` seçenekleri |
+| `src/app/mod.rs` | Uygulama durumu (`App`), sekme/bölme türleri, oturum açma, ana çizim döngüsü ve kısayollar |
+| `src/app/topbar.rs` | Sekme çubuğu (sürükleme, yeniden adlandırma, bağlam menüsü), yan menü, hızlı SSH kutusu |
+| `src/app/vault.rs` | Kasa ekranları: sunucular ve düzenleyici, anahtarlar, port yönlendirme, komut parçaları, bilinen sunucular, kayıtlar; silme onayı |
+| `src/app/settings.rs` | Görünüm ve Ayarlar ekranları, renk/yazı tipi yan paneli |
+| `src/app/term_tab.rs` | Terminal sekmesi: bölmeler, bağlantı soruları, yeniden bağlan çubuğu |
+| `src/app/sftp_tab.rs` | SFTP sekmesi (iki panel) |
+| `src/app/layout.rs` | Bölme ağacı (`Layout2`) |
+| `src/app/widgets.rs` | Ortak küçük parçalar: düğmeler, kartlar, dosya listesi, parola/anahtar ve onay pencereleri |
+| `src/app/screenshot.rs` | `--screenshot` kipi senaryoları |
+| `src/term.rs` | Terminal bileşeni: vt100 ekranını çizer, tuşları baytlara çevirir, seçim, kaydırma, geçmiş önerisi |
+| `src/session.rs` | SSH (russh) ve yerel kabuk (portable-pty) oturumları, sunucu anahtarı kontrolü, giriş, algoritma listesi (`legacy_friendly`) |
+| `src/sftp.rs` | SFTP oturumu ve dosya işlemleri |
+| `src/forward.rs` | Yerel port yönlendirme (direct-tcpip) |
+| `src/store.rs` | Kayıtlı veriler (`data.json`), ayarlar, DPAPI şifreleme |
+| `src/theme.rs`, `src/schemes.rs` | Arayüz renkleri, terminal temaları, yazı tipleri |
+| `build.rs` | Windows programına simge ve sürüm bilgisini gömer |
+
+Arayüz egui ile her karede yeniden çizilir; ağır işler (ağ, kabuk okuma) ayrı iş parçacıklarında
+ve tokio üzerinde çalışır, ekranla `Arc<Mutex<Shared>>` üzerinden konuşur.
+
+## Test ve tanılama seçenekleri
+
+- `termhub.exe --screenshot cikti.png` — pencereyi odak almadan (Windows'ta diğer pencerelerin
+  arkasında) açar, yaklaşık 120 kare çizer, resmini kaydeder ve kapanır. Bu kipte örnek (demo)
+  veriler kullanılır, gerçek `data.json` okunmaz.
+  Ek senaryolar ortam değişkenleriyle açılır:
+  `TERMHUB_SHOT_LOCAL` (yerel terminal açar), `TERMHUB_SHOT_SPLIT` (2 sağa 1 aşağı bölme),
+  `TERMHUB_SHOT_TWO` (iki sekme), `TERMHUB_SHOT_EXIT` (`exit` yazar; `=ctrld` ise Ctrl+D),
+  `TERMHUB_SHOT_SCROLL` (300 satır yazıp geri kaydırır), `TERMHUB_SHOT_SEL` (seçim + kaydırma),
+  `TERMHUB_SHOT_GHOST` (geçmiş önerisi), `TERMHUB_SHOT_QUICK` (hızlı SSH kutusu),
+  `TERMHUB_SHOT_PANEL`, `TERMHUB_SHOT_SETTINGS`, `TERMHUB_SHOT_CONFIRM` (silme onayı), `TERMHUB_NO_BOTTOM`.
+- `termhub.exe --probe adres [port]` — sunucuya bağlanır, anahtar değişimini yapar, sunucu
+  anahtarını gösterir ve şifre adımında durur (şifre göndermez). Algoritma uyumluluğunu denemek için.
+
+## Lisans
+
+[MIT](LICENSE)

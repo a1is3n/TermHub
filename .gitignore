@@ -1,0 +1,9 @@
+/target/
+/dist/
+/shots/
+*.exe
+*.pdb
+data.json
+history.txt
+*.json.tmp
+*.json.bozuk-*
