@@ -79,7 +79,15 @@ impl App {
     }
 
     pub(super) fn settings_view(&mut self, ui: &mut egui::Ui) {
-        header(ui, "Ayarlar", "Terminal görünümü ve bağlantı seçenekleri.");
+        header(ui, "Ayarlar", "Terminal görünümü, bağlantı seçenekleri ve yedekleme.");
+        let mut area = egui::ScrollArea::vertical().auto_shrink(false);
+        if self.screenshot.is_some() && std::env::var("TERMHUB_SHOT_BACKUP").is_ok() {
+            area = area.vertical_scroll_offset(470.0); // screenshot test: show the backup card
+        }
+        area.show(ui, |ui| self.settings_body(ui));
+    }
+
+    fn settings_body(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
         let s = &mut self.store.settings;
         card_frame().show(ui, |ui| {
@@ -110,12 +118,14 @@ impl App {
             });
             ui.label(RichText::new("Yeni geçmiş boyutu yeni açılan sekmelerde geçerli olur.").color(MUTED).size(12.0));
         });
-        ui.add_space(12.0);
-        ui.label(RichText::new(format!("Veriler: {}", store::data_path().display())).color(MUTED).size(12.0));
-        ui.label(RichText::new("Parolalar Windows'un kullanıcıya özel şifrelemesiyle (DPAPI) saklanır.").color(MUTED).size(12.0));
         if changed {
             self.store.save();
         }
+        ui.add_space(12.0);
+        self.backup_card(ui);
+        ui.add_space(12.0);
+        ui.label(RichText::new(format!("Veriler: {}", store::data_path().display())).color(MUTED).size(12.0));
+        ui.label(RichText::new("Parolalar Windows'un kullanıcıya özel şifrelemesiyle (DPAPI) saklanır.").color(MUTED).size(12.0));
     }
 }
 

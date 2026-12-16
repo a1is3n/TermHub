@@ -37,7 +37,7 @@ pub struct SshKey {
     pub passphrase_enc: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct Snippet {
     pub id: u64,
@@ -45,7 +45,7 @@ pub struct Snippet {
     pub script: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct Forward {
     pub id: u64,
@@ -72,7 +72,7 @@ pub struct LogEntry {
     pub message: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     /// Default font size 14, range 4..=40.
@@ -111,6 +111,22 @@ impl Default for Settings {
     }
 }
 
+/// Backups of the vault to a folder (see `backup.rs`). Never itself part of a backup.
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default)]
+pub struct BackupConfig {
+    /// Folder the backup file is written to, e.g. "G:\My Drive\TermHub". Empty = none.
+    pub dir: String,
+    /// The backup password, DPAPI-protected like the others, so automatic backups can run.
+    pub pass_enc: String,
+    /// Write a new backup a few seconds after each change.
+    pub auto: bool,
+    /// Include colours, font and terminal settings.
+    pub with_settings: bool,
+    /// When the last backup was written (shown in Settings).
+    pub last: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct Store {
@@ -124,14 +140,23 @@ pub struct Store {
     pub next_id: u64,
     /// Quick connections typed without saving a host ("user@host:port"), newest first.
     pub recent: Vec<String>,
+    pub backup: BackupConfig,
     #[serde(skip)]
     pub demo: bool,
+    /// Goes up at every save: the automatic backup watches it.
+    #[serde(skip)]
+    pub revision: std::cell::Cell<u64>,
     /// Set when `data.json` could not be read: shown to the person once. If the file could not be
     /// read at all (not missing, not broken), nothing is saved so it is never overwritten.
     #[serde(skip)]
     pub load_error: Option<String>,
     #[serde(skip)]
     read_only: bool,
+}
+
+/// Where imported key files are written.
+pub fn key_dir() -> PathBuf {
+    data_path().with_file_name("keys")
 }
 
 pub fn data_path() -> PathBuf {
@@ -176,6 +201,7 @@ impl Store {
         if self.demo || self.read_only {
             return;
         }
+        self.revision.set(self.revision.get() + 1);
         let path = data_path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);

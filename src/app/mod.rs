@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod backup_ui;
 mod layout;
 mod screenshot;
 mod settings;
@@ -22,6 +23,7 @@ mod topbar;
 mod vault;
 mod widgets;
 
+use backup_ui::BackupState;
 use layout::Layout2;
 use settings::*;
 use sftp_tab::SftpTab;
@@ -125,6 +127,8 @@ pub struct App {
     quick: Option<(String, Option<String>)>,
     /// A delete waiting for confirmation, with the question to show.
     confirm: Option<(Confirm, String)>,
+    /// The backup card and the automatic backup.
+    bk: BackupState,
 }
 
 impl App {
@@ -156,6 +160,7 @@ impl App {
             renaming: None,
             quick: None,
             confirm: None,
+            bk: BackupState::default(),
         }
     }
 
@@ -379,9 +384,14 @@ impl eframe::App for App {
         }
     }
 
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.backup_on_exit();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll();
+        self.backup_tick(&ctx);
         self.screenshot_step(&ctx);
         // Ctrl+Shift+T: new local terminal, Ctrl+Shift+W: close tab (plain Ctrl stays with the shell).
         // Ctrl+Shift+D: split right, Ctrl+Shift+E: split down.

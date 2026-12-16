@@ -11,6 +11,13 @@ impl App {
             self.store.settings.scheme = 13; // a different dark scheme (Tokyo Night), to see the preview change
             self.store.settings.font = "Cascadia Mono".into();
         }
+        if self.frame == 2 && std::env::var("TERMHUB_SHOT_BACKUP").is_ok() {
+            self.section = Section::Settings;
+            self.store.backup.dir = "G:\\Drive'ım\\TermHub".into();
+            self.store.backup.pass_enc = "x".into();
+            self.store.backup.auto = true;
+            self.store.backup.last = "16.12.2026 14:32".into();
+        }
         if self.frame == 2 && std::env::var("TERMHUB_SHOT_QUICK").is_ok() {
             self.store.recent = vec!["root@10.0.0.15".into(), "admin@192.168.1.1:2222".into()];
             self.quick = Some(("root@pve2".into(), None));

@@ -1,6 +1,6 @@
 [package]
 name = "termhub"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A fast, lightweight desktop SSH client and terminal (egui + russh)"
@@ -11,6 +11,9 @@ categories = ["command-line-utilities", "network-programming"]
 publish = false
 
 [dependencies]
+aes-gcm = "0.11.1"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+getrandom = "0.4.3"
 chrono = "0.4.45"
 dirs = "7.0.0"
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "clipboard", "links", "glow"] }

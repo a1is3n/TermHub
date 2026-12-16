@@ -33,6 +33,9 @@ yaklaşık 12 MB'lık `.exe`.
   içindekilerle birlikte siler (bağlantıların hedefine dokunmaz).
 - **Port yönlendirme**, **komut parçaları (snippets)**, **bilinen sunucular**, **kayıtlar**.
 - **Görünüm:** 22 koyu renk teması, yazı tipi seçimi (bilgisayardaki eş aralıklı fontlar + yerleşik Hack).
+- **Yedekleme ve taşıma:** kasanın tamamı (parolalar ve anahtar dosyaları dahil) yedek parolasıyla
+  şifreli tek bir dosyaya; klasör Google Drive'da seçilirse her değişiklikten sonra kendiliğinden
+  yedeklenir, öbür bilgisayarda "İçe aktar" ile alınır. Ayrıntılar aşağıda.
 
 ## İndirme
 
@@ -78,6 +81,32 @@ Windows dışında DPAPI yok: orada şifreler `data.json` içinde **şifrelenmed
 ile açılır ve bunu bir uyarıyla söyler. Dosya hiç okunamıyorsa (örneğin izin hatası) o oturumda
 hiçbir şey kaydedilmez.
 
+## Yedekleme ve başka bilgisayara taşıma
+
+Kayıtlı parolalar DPAPI ile yalnızca o bilgisayara ve o Windows kullanıcısına bağlı olduğu için
+`data.json` başka bir bilgisayara kopyalanınca parolalar açılmaz. Bunun yerine **Ayarlar → Yedekleme**:
+
+1. Bir **yedek parolası** girin (en az 8 karakter). Bu parola bilgisayarda yine DPAPI ile saklanır;
+   yedek dosyası yalnızca onunla açılır, unutulursa geri alınamaz.
+2. **Yedek klasörü** seçin. "Google Drive'ı bul" düğmesi Google Drive for desktop'ın klasörünü
+   (`G:\Drive'ım`, `G:\My Drive` …) bulur ve içinde bir `TermHub` klasörü önerir. OneDrive, USB
+   bellek ya da herhangi bir klasör de olur.
+3. **Şimdi yedekle** ya da "Her değişiklikten sonra kendiliğinden yedekle" (son değişiklikten 5 sn
+   sonra ve program kapanırken; içerik değişmediyse dosya yeniden yazılmaz).
+4. Öbür bilgisayarda: **İçe aktar** → `TermHub-kasa.thbak` dosyası + yedek parolası.
+
+Yedekte: sunucular ve parolaları, anahtar dosyalarının **içeriği** ve parolaları, komut parçaları,
+port yönlendirmeleri, bilinen sunucular; isteğe bağlı görünüm ayarları. Kayıtlar, komut geçmişi ve
+son hızlı bağlantılar yedeğe girmez.
+
+İçe aktarma birleştirir, hiçbir şey silmez: aynı `kullanıcı@adres:port` sunucusu güncellenir, yeniler
+eklenir; anahtar dosyaları `%APPDATA%\TermHub\keys\` altına yazılır. Bilinen bir sunucunun anahtarı
+yedektekinden farklıysa bu bilgisayardaki korunur ve söylenir. Öncesinde `data.json`'un bir kopyası
+`data.json.ice-aktarma-oncesi-<tarih>` olarak alınır.
+
+Dosya biçimi: JSON başlık + Argon2id (64 MiB, 3 tur) ile yedek parolasından türetilen anahtarla
+AES-256-GCM. Başlıkta adres, kullanıcı adı ya da parola görünmez.
+
 ## Kod yapısı
 
 | Dosya | Ne yapar |
@@ -87,6 +116,7 @@ hiçbir şey kaydedilmez.
 | `src/app/topbar.rs` | Sekme çubuğu (sürükleme, yeniden adlandırma, bağlam menüsü), yan menü, hızlı SSH kutusu |
 | `src/app/vault.rs` | Kasa ekranları: sunucular ve düzenleyici, anahtarlar, port yönlendirme, komut parçaları, bilinen sunucular, kayıtlar; silme onayı |
 | `src/app/settings.rs` | Görünüm ve Ayarlar ekranları, renk/yazı tipi yan paneli |
+| `src/app/backup_ui.rs` | Ayarlar'daki Yedekleme kartı, otomatik yedekleme, içe aktarma |
 | `src/app/term_tab.rs` | Terminal sekmesi: bölmeler, bağlantı soruları, yeniden bağlan çubuğu |
 | `src/app/sftp_tab.rs` | SFTP sekmesi (iki panel) |
 | `src/app/layout.rs` | Bölme ağacı (`Layout2`) |
@@ -97,6 +127,7 @@ hiçbir şey kaydedilmez.
 | `src/sftp.rs` | SFTP oturumu ve dosya işlemleri |
 | `src/forward.rs` | Yerel port yönlendirme (direct-tcpip) |
 | `src/store.rs` | Kayıtlı veriler (`data.json`), ayarlar, DPAPI şifreleme |
+| `src/backup.rs` | Kasa yedeği: toplama, şifreleme (Argon2id + AES-256-GCM), birleştirerek içe aktarma, Google Drive klasörünü bulma |
 | `src/theme.rs`, `src/schemes.rs` | Arayüz renkleri, terminal temaları, yazı tipleri |
 | `build.rs` | Windows programına simge ve sürüm bilgisini gömer |
 
@@ -113,7 +144,8 @@ ve tokio üzerinde çalışır, ekranla `Arc<Mutex<Shared>>` üzerinden konuşur
   `TERMHUB_SHOT_TWO` (iki sekme), `TERMHUB_SHOT_EXIT` (`exit` yazar; `=ctrld` ise Ctrl+D),
   `TERMHUB_SHOT_SCROLL` (300 satır yazıp geri kaydırır), `TERMHUB_SHOT_SEL` (seçim + kaydırma),
   `TERMHUB_SHOT_GHOST` (geçmiş önerisi), `TERMHUB_SHOT_QUICK` (hızlı SSH kutusu),
-  `TERMHUB_SHOT_PANEL`, `TERMHUB_SHOT_SETTINGS`, `TERMHUB_SHOT_CONFIRM` (silme onayı), `TERMHUB_NO_BOTTOM`.
+  `TERMHUB_SHOT_PANEL`, `TERMHUB_SHOT_SETTINGS`, `TERMHUB_SHOT_CONFIRM` (silme onayı),
+  `TERMHUB_SHOT_BACKUP` (Yedekleme kartı), `TERMHUB_NO_BOTTOM`.
 - `termhub.exe --probe adres [port]` — sunucuya bağlanır, anahtar değişimini yapar, sunucu
   anahtarını gösterir ve şifre adımında durur (şifre göndermez). Algoritma uyumluluğunu denemek için.
 
