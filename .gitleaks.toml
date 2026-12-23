@@ -1,0 +1,9 @@
+# gitleaks ayarı: varsayılan kurallar + yanlış pozitifler için dar istisna.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "src/term.rs testindeki uydurma örnek (curl -u admin:parola): gizli komutların geçmişe yazılmadığını sınar, gerçek parola değil"
+condition = "AND"
+paths = ['''(^|/)src/term\.rs$''']
+regexes = ['''^admin:parola$''']
