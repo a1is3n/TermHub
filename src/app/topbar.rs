@@ -4,33 +4,19 @@ use super::*;
 
 impl App {
     /// "user@host:port" or "ssh user@host -p port" typed into the search box.
+    /// False when it cannot be read or has no user name.
     pub(super) fn quick_connect(&mut self, ctx: &egui::Context, text: &str) -> bool {
-        let mut t = text.trim();
-        if let Some(rest) = t.strip_prefix("ssh ") {
-            t = rest.trim();
-        }
-        let mut port = store::DEFAULT_PORT;
-        let mut parts: Vec<&str> = t.split_whitespace().collect();
-        if let Some(i) = parts.iter().position(|p| *p == "-p") {
-            if let Some(p) = parts.get(i + 1).and_then(|p| p.parse().ok()) {
-                port = p;
+        match parse_quick(text) {
+            Some((Some(user), host, port)) => {
+                self.quick_open(ctx, user, host, port);
+                true
             }
-            let end = (i + 2).min(parts.len());
-            parts.drain(i..end);
+            _ => false,
         }
-        let Some(dest) = parts.first() else { return false };
-        let (user, hostport) = match dest.split_once('@') {
-            Some((u, h)) => (u.to_string(), h),
-            None => return false,
-        };
-        let (host, port) = match hostport.rsplit_once(':') {
-            Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap_or(port)),
-            _ => (hostport.to_string(), port),
-        };
-        if host.is_empty() || user.is_empty() {
-            return false;
-        }
-        // Remember it in the quick list (not as a saved host).
+    }
+
+    /// Opens a quick connection and remembers it in the quick list (not as a saved host).
+    fn quick_open(&mut self, ctx: &egui::Context, user: String, host: String, port: u16) {
         let entry = if port == store::DEFAULT_PORT { format!("{user}@{host}") } else { format!("{user}@{host}:{port}") };
         self.store.recent.retain(|r| r != &entry);
         self.store.recent.insert(0, entry);
@@ -38,12 +24,23 @@ impl App {
         self.store.save();
         let h = Host { label: format!("{user}@{host}"), address: host, port, username: user, ..Default::default() };
         self.open_ssh(ctx, &h);
-        true
+    }
+
+    /// The user name to offer when only an address was typed: the one used last.
+    fn last_user(&self) -> String {
+        self.store
+            .recent
+            .first()
+            .and_then(|r| r.split_once('@').map(|(u, _)| u.to_string()))
+            .or_else(|| self.store.hosts.iter().rev().map(|h| h.username.clone()).find(|u| !u.is_empty()))
+            .unwrap_or_default()
     }
 
     /// Quick SSH: type user@host[:port] (or pick a recent one) and connect without saving a host.
+    /// With only an address typed, it asks for the user name.
     pub(super) fn quick_dialog(&mut self, ctx: &egui::Context) {
         let Some((mut text, mut error)) = self.quick.take() else { return };
+        let mut user = self.quick_user.take();
         let mut go: Option<String> = None;
         let mut close = false;
         let mut clear = false;
@@ -59,8 +56,18 @@ impl App {
                     .desired_width(f32::INFINITY)
                     .margin(Margin::symmetric(10, 7)),
             );
-            if !r.has_focus() && !r.lost_focus() {
+            if user.is_none() && !r.has_focus() && !r.lost_focus() {
                 r.request_focus();
+            }
+            if let Some(u) = &mut user {
+                ui.add_space(8.0);
+                ui.label("Kullanıcı adı");
+                let r = ui.add(
+                    egui::TextEdit::singleline(u).hint_text("ör. root").desired_width(f32::INFINITY).margin(Margin::symmetric(10, 7)),
+                );
+                if !r.has_focus() && !r.lost_focus() {
+                    r.request_focus();
+                }
             }
             let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
             if let Some(e) = &error {
@@ -98,13 +105,23 @@ impl App {
             self.store.save();
         }
         if let Some(t) = go {
-            if self.quick_connect(ctx, &t) {
-                return;
+            match parse_quick(&t) {
+                Some((Some(u), host, port)) => return self.quick_open(ctx, u, host, port),
+                Some((None, host, port)) => match user.as_deref().map(str::trim) {
+                    Some(u) if is_user_name(u) => return self.quick_open(ctx, u.to_string(), host, port),
+                    Some(_) => error = Some("Kullanıcı adını yazın.".into()),
+                    None => {
+                        // Only an address: ask for the user name, offering the last one used.
+                        user = Some(self.last_user());
+                        error = None;
+                    }
+                },
+                None => error = Some("Şöyle yazın: kullanıcı@adres  (port için sonuna :2222)".into()),
             }
-            error = Some("Şöyle yazın: kullanıcı@adres  (port için sonuna :2222)".into());
         }
         if !close {
             self.quick = Some((text, error));
+            self.quick_user = user;
         }
     }
 
@@ -299,5 +316,61 @@ impl App {
                 self.section = sec;
             }
         });
+    }
+}
+
+/// A user name typed on its own: no spaces and none of the characters that mean something else here.
+fn is_user_name(u: &str) -> bool {
+    !u.is_empty() && !u.chars().any(|c| c.is_whitespace() || c == '@' || c == ':')
+}
+
+/// Reads "user@host:port", "ssh user@host -p port" or just "host[:port]": (user if typed, host, port).
+fn parse_quick(text: &str) -> Option<(Option<String>, String, u16)> {
+    let mut t = text.trim();
+    if let Some(rest) = t.strip_prefix("ssh ") {
+        t = rest.trim();
+    }
+    let mut port = store::DEFAULT_PORT;
+    let mut parts: Vec<&str> = t.split_whitespace().collect();
+    if let Some(i) = parts.iter().position(|p| *p == "-p") {
+        if let Some(p) = parts.get(i + 1).and_then(|p| p.parse().ok()) {
+            port = p;
+        }
+        let end = (i + 2).min(parts.len());
+        parts.drain(i..end);
+    }
+    if parts.len() != 1 {
+        return None;
+    }
+    let (user, hostport) = match parts[0].split_once('@') {
+        Some((u, h)) if is_user_name(u) => (Some(u.to_string()), h),
+        Some(_) => return None,
+        None => (None, parts[0]),
+    };
+    let (host, port) = match hostport.rsplit_once(':') {
+        Some((h, p)) if p.parse::<u16>().is_ok() => (h, p.parse().unwrap_or(port)),
+        _ => (hostport, port),
+    };
+    if host.is_empty() || host.contains(['@', '/', '\\']) {
+        return None;
+    }
+    Some((user, host.to_string(), port))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_quick;
+
+    #[test]
+    fn quick_target_forms() {
+        let p = |s: &str| parse_quick(s);
+        assert_eq!(p("root@10.0.0.1"), Some((Some("root".into()), "10.0.0.1".into(), 22)));
+        assert_eq!(p("ssh emek@h -p 2222"), Some((Some("emek".into()), "h".into(), 2222)));
+        assert_eq!(p("admin@h:2200"), Some((Some("admin".into()), "h".into(), 2200)));
+        assert_eq!(p(" 10.43.43.2 "), Some((None, "10.43.43.2".into(), 22)));
+        assert_eq!(p("ssh pve2 -p 2022"), Some((None, "pve2".into(), 2022)));
+        assert_eq!(p("@h"), None);
+        assert_eq!(p("a b"), None);
+        assert_eq!(p(""), None);
     }
 }

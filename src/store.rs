@@ -85,6 +85,8 @@ pub struct Settings {
     /// Terminal font (name from theme::TERMINAL_FONTS).
     pub font: String,
     pub local_shell: String,
+    /// Open a local terminal tab when the program starts.
+    pub local_on_start: bool,
 }
 
 pub const DEFAULT_FONT_SIZE: f32 = 14.0;
@@ -107,6 +109,7 @@ impl Default for Settings {
             } else {
                 std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
             },
+            local_on_start: true,
         }
     }
 }

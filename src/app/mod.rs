@@ -125,6 +125,10 @@ pub struct App {
     renaming: Option<(usize, String)>,
     /// The quick SSH box (connect without saving): what is typed, and an error to show.
     quick: Option<(String, Option<String>)>,
+    /// The user name being asked for, when only an address was typed into the quick SSH box.
+    quick_user: Option<String>,
+    /// The start-up work (the local terminal tab) has been done.
+    started: bool,
     /// A delete waiting for confirmation, with the question to show.
     confirm: Option<(Confirm, String)>,
     /// The backup card and the automatic backup.
@@ -159,6 +163,8 @@ impl App {
             show_appearance: false,
             renaming: None,
             quick: None,
+            quick_user: None,
+            started: false,
             confirm: None,
             bk: BackupState::default(),
         }
@@ -393,6 +399,13 @@ impl eframe::App for App {
         self.poll();
         self.backup_tick(&ctx);
         self.screenshot_step(&ctx);
+        if !self.started {
+            self.started = true;
+            // Screenshot runs script their own tabs.
+            if self.screenshot.is_none() && self.store.settings.local_on_start && self.tabs.is_empty() {
+                self.open_local(&ctx);
+            }
+        }
         // Ctrl+Shift+T: new local terminal, Ctrl+Shift+W: close tab (plain Ctrl stays with the shell).
         // Ctrl+Shift+D: split right, Ctrl+Shift+E: split down.
         let (new_t, close_t, split_r, split_d) = ctx.input(|i| {

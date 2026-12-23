@@ -21,6 +21,11 @@ impl App {
         if self.frame == 2 && std::env::var("TERMHUB_SHOT_QUICK").is_ok() {
             self.store.recent = vec!["root@10.0.0.15".into(), "admin@192.168.1.1:2222".into()];
             self.quick = Some(("root@pve2".into(), None));
+            if std::env::var("TERMHUB_SHOT_QUICK").is_ok_and(|v| v == "user") {
+                // Only an address typed: the box asks for the user name.
+                self.quick = Some(("10.43.43.2".into(), None));
+                self.quick_user = Some("root".into());
+            }
         }
         if self.frame == 2
             && std::env::var("TERMHUB_SHOT_CONFIRM").is_ok()

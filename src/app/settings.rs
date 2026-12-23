@@ -105,6 +105,9 @@ impl App {
                 ui.label("Yerel kabuk");
                 changed |= ui.text_edit_singleline(&mut s.local_shell).changed();
                 ui.end_row();
+                ui.label("Açılışta yerel terminal");
+                changed |= ui.checkbox(&mut s.local_on_start, "Program açılınca bir sekme aç").changed();
+                ui.end_row();
             });
         });
         ui.add_space(12.0);

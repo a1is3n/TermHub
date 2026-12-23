@@ -11,13 +11,15 @@ yaklaşık 12 MB'lık `.exe`.
 
 - **Kasa (sunucu listesi):** sunucuları gruplara ayırma, renk, arama; çift tıkla bağlan.
 - **Hızlı SSH (Ctrl+Shift+S, sekme çubuğundaki ⚡ SSH):** `kullanıcı@adres[:port]` yazıp
-  sunucuyu kaydetmeden bağlanma. Bu bağlantılar sadece "Son bağlantılar" listesinde durur.
+  sunucuyu kaydetmeden bağlanma. Bu bağlantılar sadece "Son bağlantılar" listesinde durur. Yalnız adres
+  yazılırsa kullanıcı adı sorulur (son kullanılan ad hazır gelir).
   Arama kutusuna `kullanıcı@adres` ya da `ssh kullanıcı@adres -p 2222` yazmak da aynı işi görür.
 - **Kimlik doğrulama:** şifre, özel anahtar (şifreli anahtarlar dahil), keyboard-interactive.
   Sunucu anahtarı ilk bağlantıda sorulur ve hatırlanır, değişirse uyarı verilir.
 - **Eski sunucular:** ssh-rsa / ssh-dss sunucu anahtarı, SHA-1 anahtar değişimi, CBC şifreleme
   ve hmac-sha1 de destekleniyor; bunlar listenin en sonunda, modern sunucularda güvenli olanlar seçilir.
-- **Yerel terminal (Ctrl+Shift+T):** PowerShell ya da ayarlardan seçilen kabuk (ConPTY).
+- **Yerel terminal (Ctrl+Shift+T):** PowerShell ya da ayarlardan seçilen kabuk (ConPTY). İsteğe bağlı olarak
+  program açılınca kendiliğinden bir sekme açılır (Ayarlar → Açılışta yerel terminal, varsayılan açık).
   PowerShell'de boş satırda Ctrl+D ile çıkılır.
 - **Sekmeler:** sürükleyerek sıralama, çift tıkla yeniden adlandırma, çoğaltma, orta tıkla kapatma.
 - **Bölmeler:** sınırsız sayıda sağa (Ctrl+Shift+D) ve aşağı (Ctrl+Shift+E) bölme, çizgileri
@@ -143,7 +145,7 @@ ve tokio üzerinde çalışır, ekranla `Arc<Mutex<Shared>>` üzerinden konuşur
   `TERMHUB_SHOT_LOCAL` (yerel terminal açar), `TERMHUB_SHOT_SPLIT` (2 sağa 1 aşağı bölme),
   `TERMHUB_SHOT_TWO` (iki sekme), `TERMHUB_SHOT_EXIT` (`exit` yazar; `=ctrld` ise Ctrl+D),
   `TERMHUB_SHOT_SCROLL` (300 satır yazıp geri kaydırır), `TERMHUB_SHOT_SEL` (seçim + kaydırma),
-  `TERMHUB_SHOT_GHOST` (geçmiş önerisi), `TERMHUB_SHOT_QUICK` (hızlı SSH kutusu),
+  `TERMHUB_SHOT_GHOST` (geçmiş önerisi), `TERMHUB_SHOT_QUICK` (hızlı SSH kutusu; `=user` ise kullanıcı adı sorusu),
   `TERMHUB_SHOT_PANEL`, `TERMHUB_SHOT_SETTINGS`, `TERMHUB_SHOT_CONFIRM` (silme onayı),
   `TERMHUB_SHOT_BACKUP` (Yedekleme kartı), `TERMHUB_NO_BOTTOM`.
 - `termhub.exe --probe adres [port]` — sunucuya bağlanır, anahtar değişimini yapar, sunucu
