@@ -252,33 +252,37 @@ impl App {
                 && let Some(Tab { kind: TabKind::Term(t), .. }) = self.tabs.get_mut(i) {
                     t.focus_now();
                 }
-            if ui.add(egui::Button::new(RichText::new("+").size(16.0)).frame(false)).on_hover_text("Yerel terminal aç (Ctrl+Shift+T)").clicked() {
+            // Framed buttons, so they read as buttons next to the tabs.
+            ui.add_space(6.0);
+            let small = |t: &str| egui::Button::new(RichText::new(t).size(13.0)).min_size(Vec2::new(0.0, 24.0));
+            if ui.add(small("+ Terminal")).on_hover_text("Yerel terminal aç (Ctrl+Shift+T)").clicked() {
                 new_local = true;
             }
-            // The other local shells, and the same as administrator in a new window.
             let shells = winsys::local_shells();
-            let more = egui::Button::new(RichText::new("▾").size(13.0).color(MUTED)).frame(false);
-            let (more, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| {
+            let (more, _) = egui::containers::menu::MenuButton::from_button(small("▾")).ui(ui, |ui| {
                 for s in &shells {
                     if ui.button(s.label).clicked() {
                         shell_pick = Some((s.command, false));
                         ui.close();
                     }
                 }
-                if !self.admin {
-                    ui.separator();
-                    ui.label(RichText::new("Yönetici olarak (yeni pencere)").color(MUTED).size(12.0));
+            });
+            more.on_hover_text("PowerShell, cmd ya da PowerShell 7 seç");
+            // Administrator: a new window (Windows asks for permission). Not shown when this one already is.
+            if !self.admin {
+                let (adm, _) = egui::containers::menu::MenuButton::from_button(small("🛡 Yönetici ▾")).ui(ui, |ui| {
+                    ui.label(RichText::new("Yeni pencerede, yönetici olarak").color(MUTED).size(12.0));
                     for s in &shells {
-                        if ui.button(format!("🛡  {}", s.label)).clicked() {
+                        if ui.button(s.label).clicked() {
                             shell_pick = Some((s.command, true));
                             ui.close();
                         }
                     }
-                }
-            });
-            more.on_hover_text("PowerShell, cmd ya da yönetici olarak aç");
+                });
+                adm.on_hover_text("Yönetici terminali: Windows izin sorar, yeni bir pencere açılır");
+            }
             if ui
-                .add(egui::Button::new(RichText::new("⚡ SSH").size(13.0)).frame(false))
+                .add(small("⚡ SSH"))
                 .on_hover_text("Kaydetmeden SSH bağlantısı (Ctrl+Shift+S) · uygulamanın kendi SSH'ı, PowerShell kullanılmaz")
                 .clicked()
             {

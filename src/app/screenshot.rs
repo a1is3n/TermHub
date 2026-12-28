@@ -11,6 +11,10 @@ impl App {
             self.store.settings.scheme = 13; // a different dark scheme (Tokyo Night), to see the preview change
             self.store.settings.font = "Cascadia Mono".into();
         }
+        if std::env::var("TERMHUB_SHOT_NOADMIN").is_ok() {
+            // Draw as a normal (not administrator) window, to see the "Yönetici" button.
+            self.admin = false;
+        }
         if self.frame == 2 && std::env::var("TERMHUB_SHOT_RDP").is_ok() {
             // A Remote Desktop host in the list, and its editor open.
             let id = self.store.new_id();

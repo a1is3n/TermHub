@@ -155,7 +155,7 @@ ve tokio üzerinde çalışır, ekranla `Arc<Mutex<Shared>>` üzerinden konuşur
   `TERMHUB_SHOT_SCROLL` (300 satır yazıp geri kaydırır), `TERMHUB_SHOT_SEL` (seçim + kaydırma),
   `TERMHUB_SHOT_GHOST` (geçmiş önerisi), `TERMHUB_SHOT_QUICK` (hızlı SSH kutusu; `=user` ise kullanıcı adı sorusu),
   `TERMHUB_SHOT_PANEL`, `TERMHUB_SHOT_SETTINGS`, `TERMHUB_SHOT_CONFIRM` (silme onayı),
-  `TERMHUB_SHOT_BACKUP` (Yedekleme kartı), `TERMHUB_SHOT_RDP` (RDP sunucusu ve düzenleyicisi), `TERMHUB_NO_BOTTOM`.
+  `TERMHUB_SHOT_BACKUP` (Yedekleme kartı), `TERMHUB_SHOT_RDP` (RDP sunucusu ve düzenleyicisi), `TERMHUB_SHOT_NOADMIN` (yönetici olarak çalışsa da normal pencere gibi çizer), `TERMHUB_NO_BOTTOM`.
 - `termhub.exe --probe adres [port]` — sunucuya bağlanır, anahtar değişimini yapar, sunucu
   anahtarını gösterir ve şifre adımında durur (şifre göndermez). Algoritma uyumluluğunu denemek için.
 
