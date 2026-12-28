@@ -4,7 +4,7 @@ use super::*;
 
 impl App {
     pub(super) fn appearance_view(&mut self, ui: &mut egui::Ui) {
-        header(ui, "Görünüm ve Renkler", "Bir temaya tıklayın; açık terminaller hemen değişir.");
+        header(ui, "Görünüm ve Renkler", "Bir temaya tıklayın; terminaller ve bütün arayüz hemen değişir.");
         let mut changed = false;
         {
             let s = &mut self.store.settings;
@@ -38,11 +38,11 @@ impl App {
                         p.rect_filled(rect, 10.0, sc.bg);
                         let sel = idx == current;
                         let stroke = if sel {
-                            Stroke::new(2.5, ACCENT)
+                            Stroke::new(2.5, pal().accent)
                         } else if resp.hovered() {
-                            Stroke::new(1.0, TEXT)
+                            Stroke::new(1.0, pal().text)
                         } else {
-                            Stroke::new(1.0, CARD_HOVER)
+                            Stroke::new(1.0, pal().card_hover)
                         };
                         p.rect_stroke(rect, 10.0, stroke, egui::StrokeKind::Inside);
                         let x = rect.left() + 12.0;
@@ -59,7 +59,7 @@ impl App {
                             p.rect_filled(r, 3.0, *c);
                         }
                         if sel {
-                            p.text(rect.right_top() + Vec2::new(-12.0, 10.0), egui::Align2::RIGHT_TOP, "✔", FontId::proportional(14.0), ACCENT);
+                            p.text(rect.right_top() + Vec2::new(-12.0, 10.0), egui::Align2::RIGHT_TOP, "✔", FontId::proportional(14.0), pal().accent);
                         }
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             pick = Some(idx);
@@ -119,7 +119,7 @@ impl App {
                 ui.label("Bağlantıyı canlı tut (saniye, 0 = kapalı)");
                 changed |= ui.add(egui::DragValue::new(&mut s.keepalive).range(0..=3600)).changed();
             });
-            ui.label(RichText::new("Yeni geçmiş boyutu yeni açılan sekmelerde geçerli olur.").color(MUTED).size(12.0));
+            ui.label(RichText::new("Yeni geçmiş boyutu yeni açılan sekmelerde geçerli olur.").color(pal().muted).size(12.0));
         });
         if changed {
             self.store.save();
@@ -127,21 +127,21 @@ impl App {
         ui.add_space(12.0);
         self.backup_card(ui);
         ui.add_space(12.0);
-        ui.label(RichText::new(format!("Veriler: {}", store::data_path().display())).color(MUTED).size(12.0));
-        ui.label(RichText::new("Parolalar Windows'un kullanıcıya özel şifrelemesiyle (DPAPI) saklanır.").color(MUTED).size(12.0));
+        ui.label(RichText::new(format!("Veriler: {}", store::data_path().display())).color(pal().muted).size(12.0));
+        ui.label(RichText::new("Parolalar Windows'un kullanıcıya özel şifrelemesiyle (DPAPI) saklanır.").color(pal().muted).size(12.0));
     }
 }
 
 /// The side panel: size, font list and theme list, all plain clickable rows so nothing closes.
 pub(super) fn appearance_panel(ui: &mut egui::Ui, s: &mut store::Settings) -> bool {
     let mut changed = false;
-    ui.label(RichText::new("Yazı boyutu").color(MUTED).size(12.0));
+    ui.label(RichText::new("Yazı boyutu").color(pal().muted).size(12.0));
     changed |= ui
         .add(egui::Slider::new(&mut s.font_size, store::MIN_FONT_SIZE..=store::MAX_FONT_SIZE).step_by(1.0))
         .on_hover_text("Terminalde Ctrl + fare tekerleği ile de değişir")
         .changed();
     ui.add_space(8.0);
-    ui.label(RichText::new("Yazı tipi").color(MUTED).size(12.0));
+    ui.label(RichText::new("Yazı tipi").color(pal().muted).size(12.0));
     for f in theme::available_fonts(ui.ctx()) {
         let sel = s.font == f;
         let r = ui.add_sized(
@@ -154,7 +154,7 @@ pub(super) fn appearance_panel(ui: &mut egui::Ui, s: &mut store::Settings) -> bo
         }
     }
     ui.add_space(8.0);
-    ui.label(RichText::new("Renk teması").color(MUTED).size(12.0));
+    ui.label(RichText::new("Renk teması").color(pal().muted).size(12.0));
     egui::ScrollArea::vertical().id_salt("theme-list").auto_shrink(false).show(ui, |ui| {
         for (i, sc) in theme::schemes().iter().enumerate() {
             let sel = s.scheme == i;
@@ -162,11 +162,11 @@ pub(super) fn appearance_panel(ui: &mut egui::Ui, s: &mut store::Settings) -> bo
             let p = ui.painter();
             p.rect_filled(rect, 6.0, sc.bg);
             let stroke = if sel {
-                Stroke::new(2.0, ACCENT)
+                Stroke::new(2.0, pal().accent)
             } else if resp.hovered() {
-                Stroke::new(1.0, TEXT)
+                Stroke::new(1.0, pal().text)
             } else {
-                Stroke::new(1.0, CARD_HOVER)
+                Stroke::new(1.0, pal().card_hover)
             };
             p.rect_stroke(rect, 6.0, stroke, egui::StrokeKind::Inside);
             p.text(rect.left_center() + Vec2::new(10.0, 0.0), egui::Align2::LEFT_CENTER, sc.name, FontId::proportional(13.0), sc.fg);

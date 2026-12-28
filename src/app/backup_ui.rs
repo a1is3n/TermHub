@@ -190,7 +190,7 @@ impl App {
                      dosyada, yedek parolasıyla şifreli saklanır. Klasörü Google Drive'da seçerseniz öbür bilgisayarda \
                      aynı dosyayı “İçe aktar” ile alırsınız.",
                 )
-                .color(MUTED)
+                .color(pal().muted)
                 .size(12.0),
             );
             ui.add_space(8.0);
@@ -214,9 +214,9 @@ impl App {
                         self.bk.pass2.clear();
                     }
                     let state = if self.store.backup.pass_enc.is_empty() {
-                        RichText::new("kayıtlı değil").color(DANGER)
+                        RichText::new("kayıtlı değil").color(pal().danger)
                     } else {
-                        RichText::new("✔ kayıtlı").color(ACCENT)
+                        RichText::new("✔ kayıtlı").color(pal().accent)
                     };
                     ui.label(state.size(12.0));
                 });
@@ -229,7 +229,7 @@ impl App {
                 } else {
                     "Uzun bir parola seçin: yedek dosyası buluta gidiyor.".into()
                 };
-                ui.label(RichText::new(hint).color(MUTED).size(12.0));
+                ui.label(RichText::new(hint).color(pal().muted).size(12.0));
                 ui.end_row();
 
                 ui.label("Yedek klasörü");
@@ -250,7 +250,7 @@ impl App {
                         if found.is_empty() {
                             ui.label(
                                 RichText::new("Google Drive klasörü bulunamadı. Google Drive for desktop kurulu ve oturum açık mı?")
-                                    .color(DANGER)
+                                    .color(pal().danger)
                                     .size(12.0),
                             );
                         }
@@ -287,7 +287,7 @@ impl App {
                     ui.spinner();
                 }
                 if !self.store.backup.last.is_empty() {
-                    ui.label(RichText::new(format!("Son yedek: {}", self.store.backup.last)).color(MUTED).size(12.0));
+                    ui.label(RichText::new(format!("Son yedek: {}", self.store.backup.last)).color(pal().muted).size(12.0));
                 }
             });
             ui.add_space(10.0);
@@ -298,7 +298,7 @@ impl App {
                     "Yedekteki sunucular buradakilerle birleştirilir: aynı kullanıcı@adres:port güncellenir, yeniler eklenir, \
                      hiçbir şey silinmez. Önce mevcut data.json'un bir kopyası alınır.",
                 )
-                .color(MUTED)
+                .color(pal().muted)
                 .size(12.0),
             );
             ui.add_space(4.0);
@@ -313,7 +313,7 @@ impl App {
             });
             if let Some((t, err)) = &self.bk.status {
                 ui.add_space(6.0);
-                ui.label(RichText::new(t.as_str()).color(if *err { DANGER } else { MUTED }).size(12.0));
+                ui.label(RichText::new(t.as_str()).color(if *err { pal().danger } else { pal().muted }).size(12.0));
             }
         });
         if changed {

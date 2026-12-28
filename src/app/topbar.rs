@@ -48,7 +48,7 @@ impl App {
         egui::Modal::new(egui::Id::unique("quick-ssh")).frame(card_frame().inner_margin(Margin::same(20))).show(ctx, |ui| {
             ui.set_width(440.0);
             ui.label(RichText::new("Hızlı SSH").size(17.0).strong());
-            ui.label(RichText::new("Kaydedilmez; uygulamanın kendi SSH bağlantısıyla açılır.").color(MUTED));
+            ui.label(RichText::new("Kaydedilmez; uygulamanın kendi SSH bağlantısıyla açılır.").color(pal().muted));
             ui.add_space(10.0);
             let r = ui.add(
                 egui::TextEdit::singleline(&mut text)
@@ -72,7 +72,7 @@ impl App {
             let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
             if let Some(e) = &error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(e).color(egui::Color32::from_rgb(0xe0, 0x6c, 0x75)));
+                ui.label(RichText::new(e).color(pal().danger));
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
@@ -86,9 +86,9 @@ impl App {
             if !recent.is_empty() {
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Son bağlantılar").color(MUTED));
+                    ui.label(RichText::new("Son bağlantılar").color(pal().muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Temizle").color(MUTED).size(12.0)).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Temizle").color(pal().muted).size(12.0)).frame(false)).clicked() {
                             clear = true;
                         }
                     });
@@ -129,165 +129,34 @@ impl App {
 
     pub(super) fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        let mut close = None;
-        let mut new_local = false;
-        let mut shell_pick: Option<(&str, bool)> = None;
+        let mut close: Option<usize> = None;
+        let mut shell_pick: Option<&winsys::Shell> = None;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let home = self.active.is_none();
-            if tab_button(ui, "Kasa", home, ACCENT, false, None).0.clicked() {
+            if tab_button(ui, "Kasa", home, pal().accent, false, None).0.clicked() {
                 self.active = None;
             }
-            let mut rename_start = None;
-            let mut rename_done = None;
-            let mut duplicate = None;
-            let mut split = None;
-            let mut switched = None;
-            // Drag a tab sideways to reorder: (index being dragged, pointer x), and every tab's rect.
-            let mut dragging: Option<(usize, f32)> = None;
-            let mut rects: Vec<egui::Rect> = Vec::new();
-            for (i, tab) in self.tabs.iter().enumerate() {
-                let sel = self.active == Some(i);
-                if let Some((ri, text)) = &mut self.renaming
-                    && *ri == i {
-                        let r = ui.add(egui::TextEdit::singleline(text).desired_width(160.0));
-                        r.request_focus();
-                        let (enter, esc) = ui.input(|inp| (inp.key_pressed(egui::Key::Enter), inp.key_pressed(egui::Key::Escape)));
-                        if enter || r.lost_focus() {
-                            rename_done = Some(Some(text.trim().to_string()));
-                        } else if esc {
-                            rename_done = Some(None);
-                        }
-                        rects.push(r.rect);
-                        continue;
-                    }
-                // The id follows the tab (its boxed contents never move), so a drag survives reordering.
-                let key = match &tab.kind {
-                    TabKind::Term(b) => &**b as *const TermTab as usize,
-                    TabKind::Sftp(b) => &**b as *const SftpTab as usize,
-                };
-                let (resp, x) = tab_button(ui, &tab.title, sel, tab.color, true, Some(egui::Id::unique(("tab", key))));
-                rects.push(resp.rect);
-                if resp.dragged_by(egui::PointerButton::Primary) {
-                    if let Some(p) = resp.interact_pointer_pos() {
-                        dragging = Some((i, p.x));
-                    }
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                }
-                let is_term = matches!(tab.kind, TabKind::Term(_));
-                let resp = resp.on_hover_text("Çift tıkla: yeniden adlandır · sağ tık: çoğalt, böl");
-                if x {
-                    close = Some(i);
-                } else if resp.double_clicked() {
-                    rename_start = Some(i);
-                } else if resp.clicked() {
-                    self.active = Some(i);
-                    switched = Some(i);
-                } else if resp.middle_clicked() {
-                    close = Some(i);
-                }
-                resp.context_menu(|ui| {
-                    if ui.button("✏  Yeniden adlandır").clicked() {
-                        rename_start = Some(i);
-                        ui.close();
-                    }
-                    if is_term {
-                        if ui.button("⧉  Çoğalt").clicked() {
-                            duplicate = Some(i);
-                            ui.close();
-                        }
-                        ui.separator();
-                        if ui.button("◨  Sağa böl   (Ctrl+Shift+D)").clicked() {
-                            split = Some((i, false));
-                            ui.close();
-                        }
-                        if ui.button("⬓  Aşağı böl   (Ctrl+Shift+E)").clicked() {
-                            split = Some((i, true));
-                            ui.close();
-                        }
-                    }
-                    ui.separator();
-                    if ui.button("✖  Sekmeyi kapat").clicked() {
-                        close = Some(i);
-                        ui.close();
-                    }
-                });
-            }
-            if let Some((i, x)) = dragging {
-                let to = if i > 0 && x < rects[i - 1].center().x {
-                    Some(i - 1)
-                } else if i + 1 < rects.len() && x > rects[i + 1].center().x {
-                    Some(i + 1)
-                } else {
-                    None
-                };
-                if let Some(j) = to {
-                    self.tabs.swap(i, j);
-                    self.active = match self.active {
-                        Some(a) if a == i => Some(j),
-                        Some(a) if a == j => Some(i),
-                        other => other,
-                    };
-                    self.renaming = None;
-                }
-            }
-            if let Some(i) = rename_start {
-                self.renaming = self.tabs.get(i).map(|t| (i, t.title.clone()));
-            }
-            if let Some(result) = rename_done {
-                if let (Some((i, _)), Some(name)) = (self.renaming.take(), result)
-                    && let Some(t) = self.tabs.get_mut(i)
-                        && !name.is_empty() {
-                            t.title = name;
-                        }
-                self.renaming = None;
-            }
-            if let Some(i) = duplicate {
-                self.duplicate_tab(&ctx, i);
-            }
-            if let Some((i, right)) = split {
-                self.split_tab(i, right);
-            }
-            if let Some(i) = switched
-                && let Some(Tab { kind: TabKind::Term(t), .. }) = self.tabs.get_mut(i) {
-                    t.focus_now();
-                }
-            // Framed buttons, so they read as buttons next to the tabs.
-            ui.add_space(6.0);
+            // Kasa, Terminal, SSH, RDP; the open screens come after them.
             let small = |t: &str| egui::Button::new(RichText::new(t).size(13.0)).min_size(Vec2::new(0.0, 24.0));
-            if ui.add(small("+ Terminal")).on_hover_text("Yerel terminal aç (Ctrl+Shift+T)").clicked() {
-                new_local = true;
-            }
-            let shells = winsys::local_shells();
-            let (more, _) = egui::containers::menu::MenuButton::from_button(small("▾")).ui(ui, |ui| {
-                for s in &shells {
-                    if ui.button(s.label).clicked() {
-                        shell_pick = Some((s.command, false));
+            let hint = |what: &str, keys: String| if keys.is_empty() { what.to_string() } else { format!("{what} ({keys})") };
+            let (menu, _) = egui::containers::menu::MenuButton::from_button(small("Terminal +")).ui(ui, |ui| {
+                ui.label(RichText::new("Ne açılsın?").color(pal().muted).size(12.0));
+                for s in &winsys::LOCAL_SHELLS {
+                    if ui.add(egui::Button::new(s.label).shortcut_text(self.keys_for(s.id))).clicked() {
+                        shell_pick = Some(s);
                         ui.close();
                     }
                 }
             });
-            more.on_hover_text("PowerShell, cmd ya da PowerShell 7 seç");
-            // Administrator: a new window (Windows asks for permission). Not shown when this one already is.
-            if !self.admin {
-                let (adm, _) = egui::containers::menu::MenuButton::from_button(small("🛡 Yönetici ▾")).ui(ui, |ui| {
-                    ui.label(RichText::new("Yeni pencerede, yönetici olarak").color(MUTED).size(12.0));
-                    for s in &shells {
-                        if ui.button(s.label).clicked() {
-                            shell_pick = Some((s.command, true));
-                            ui.close();
-                        }
-                    }
-                });
-                adm.on_hover_text("Yönetici terminali: Windows izin sorar, yeni bir pencere açılır");
-            }
-            if ui
-                .add(small("⚡ SSH"))
-                .on_hover_text("Kaydetmeden SSH bağlantısı (Ctrl+Shift+S) · uygulamanın kendi SSH'ı, PowerShell kullanılmaz")
-                .clicked()
-            {
+            menu.on_hover_text("cmd ya da PowerShell; yönetici olanlar için Windows izin sorar");
+            if ui.add(small("SSH")).on_hover_text(hint("Kaydetmeden SSH bağlantısı", self.keys_for("ssh"))).clicked() {
                 self.quick = Some((String::new(), None));
             }
+            if ui.add(small("RDP")).on_hover_text(hint("Kaydetmeden Uzak Masaüstü bağlantısı", self.keys_for("rdp"))).clicked() {
+                self.quick_rdp = Some((String::new(), false));
+            }
+            ui.separator();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Colour and font picker, on every screen: opens a side panel that stays open.
                 let label = if self.show_appearance { "🎨 Paneli kapat" } else { "🎨 Renk ve yazı tipi" };
@@ -305,19 +174,154 @@ impl App {
                             self.show_snippets = !self.show_snippets;
                         }
                     }
+                // The tabs take what is left between the two, and scroll when there are many.
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.style_mut().always_scroll_the_only_direction = true;
+                    egui::ScrollArea::horizontal()
+                        .id_salt("tabs")
+                        .auto_shrink(false)
+                        .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| {
+                            ui.horizontal_centered(|ui| {
+                                close = self.open_tabs(ui);
+                            });
+                        });
+                });
             });
         });
         if let Some(i) = close {
             self.close_tab(i);
         }
-        if new_local {
-            self.open_local(&ctx);
+        if let Some(shell) = shell_pick {
+            self.open_menu_shell(&ctx, shell);
         }
-        match shell_pick {
-            Some((shell, true)) => self.open_admin(&ctx, shell),
-            Some((shell, false)) => self.open_shell(&ctx, Some(shell)),
-            None => {}
+    }
+
+    /// The open screens: click, drag, rename, duplicate, split. Returns the one to close.
+    fn open_tabs(&mut self, ui: &mut egui::Ui) -> Option<usize> {
+        let ctx = ui.ctx().clone();
+        let mut close = None;
+        let split_keys = [self.keys_for("split-right"), self.keys_for("split-down")];
+        let mut rename_start = None;
+        let mut rename_done = None;
+        let mut duplicate = None;
+        let mut split = None;
+        let mut switched = None;
+        // Drag a tab sideways to reorder: (index being dragged, pointer x), and every tab's rect.
+        let mut dragging: Option<(usize, f32)> = None;
+        let mut rects: Vec<egui::Rect> = Vec::new();
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let sel = self.active == Some(i);
+            if let Some((ri, text)) = &mut self.renaming
+                && *ri == i {
+                    let r = ui.add(egui::TextEdit::singleline(text).desired_width(160.0));
+                    r.request_focus();
+                    let (enter, esc) = ui.input(|inp| (inp.key_pressed(egui::Key::Enter), inp.key_pressed(egui::Key::Escape)));
+                    if enter || r.lost_focus() {
+                        rename_done = Some(Some(text.trim().to_string()));
+                    } else if esc {
+                        rename_done = Some(None);
+                    }
+                    rects.push(r.rect);
+                    continue;
+                }
+            // The id follows the tab (its boxed contents never move), so a drag survives reordering.
+            let key = match &tab.kind {
+                TabKind::Term(b) => &**b as *const TermTab as usize,
+                TabKind::Sftp(b) => &**b as *const SftpTab as usize,
+                TabKind::Rdp(b) => &**b as *const RdpTab as usize,
+            };
+            let (resp, x) = tab_button(ui, &tab.title, sel, tab.color, true, Some(egui::Id::unique(("tab", key))));
+            rects.push(resp.rect);
+            if sel && self.tab_shown != self.active {
+                resp.scroll_to_me(None);
+                self.tab_shown = self.active;
+            }
+            if resp.dragged_by(egui::PointerButton::Primary) {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    dragging = Some((i, p.x));
+                }
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            let is_term = matches!(tab.kind, TabKind::Term(_));
+            let resp = resp.on_hover_text("Çift tıkla: yeniden adlandır · sağ tık: çoğalt, böl");
+            if x {
+                close = Some(i);
+            } else if resp.double_clicked() {
+                rename_start = Some(i);
+            } else if resp.clicked() {
+                self.active = Some(i);
+                switched = Some(i);
+            } else if resp.middle_clicked() {
+                close = Some(i);
+            }
+            resp.context_menu(|ui| {
+                if ui.button("✏  Yeniden adlandır").clicked() {
+                    rename_start = Some(i);
+                    ui.close();
+                }
+                if is_term {
+                    if ui.button("⧉  Çoğalt").clicked() {
+                        duplicate = Some(i);
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.add(egui::Button::new("◨  Sağa böl").shortcut_text(split_keys[0].as_str())).clicked() {
+                        split = Some((i, false));
+                        ui.close();
+                    }
+                    if ui.add(egui::Button::new("⬓  Aşağı böl").shortcut_text(split_keys[1].as_str())).clicked() {
+                        split = Some((i, true));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui.button("✖  Sekmeyi kapat").clicked() {
+                    close = Some(i);
+                    ui.close();
+                }
+            });
         }
+        if let Some((i, x)) = dragging {
+            let to = if i > 0 && x < rects[i - 1].center().x {
+                Some(i - 1)
+            } else if i + 1 < rects.len() && x > rects[i + 1].center().x {
+                Some(i + 1)
+            } else {
+                None
+            };
+            if let Some(j) = to {
+                self.tabs.swap(i, j);
+                self.active = match self.active {
+                    Some(a) if a == i => Some(j),
+                    Some(a) if a == j => Some(i),
+                    other => other,
+                };
+                self.renaming = None;
+            }
+        }
+        if let Some(i) = rename_start {
+            self.renaming = self.tabs.get(i).map(|t| (i, t.title.clone()));
+        }
+        if let Some(result) = rename_done {
+            if let (Some((i, _)), Some(name)) = (self.renaming.take(), result)
+                && let Some(t) = self.tabs.get_mut(i)
+                    && !name.is_empty() {
+                        t.title = name;
+                    }
+            self.renaming = None;
+        }
+        if let Some(i) = duplicate {
+            self.duplicate_tab(&ctx, i);
+        }
+        if let Some((i, right)) = split {
+            self.split_tab(i, right);
+        }
+        if let Some(i) = switched
+            && let Some(Tab { kind: TabKind::Term(t), .. }) = self.tabs.get_mut(i) {
+                t.focus_now();
+            }
+        close
     }
 
     // ---------- side menu ----------
@@ -326,11 +330,11 @@ impl App {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.add_space(10.0);
-            ui.label(RichText::new("TermHub").size(18.0).strong().color(TEXT));
+            ui.label(RichText::new("TermHub").size(18.0).strong().color(pal().text));
         });
         ui.horizontal(|ui| {
             ui.add_space(10.0);
-            ui.label(RichText::new("Kişisel kasa").size(12.0).color(MUTED));
+            ui.label(RichText::new("Kişisel kasa").size(12.0).color(pal().muted));
         });
         ui.add_space(16.0);
         for (sec, icon, name) in SECTIONS {
@@ -343,7 +347,7 @@ impl App {
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(12.0);
-            let (sec, icon, name) = SECTIONS[7];
+            let (sec, icon, name) = SECTIONS[8];
             if nav_item(ui, icon, name, self.section == sec).clicked() {
                 self.section = sec;
             }

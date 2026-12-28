@@ -41,7 +41,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut reply = None;
         let pw_input = &mut self.pw_input;
-        egui::CentralPanel::default().frame(Frame::new().fill(theme::MAIN).inner_margin(Margin::same(14))).show(ui, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(pal().main).inner_margin(Margin::same(14))).show(ui, |ui| {
             let Some(Tab { kind: TabKind::Sftp(t), .. }) = self.tabs.get_mut(i) else { return };
             let t = &mut **t;
             let (connected, prompt, closed, cwd, entries, busy, msg, refresh) = {
@@ -60,9 +60,9 @@ impl App {
                     ui.spinner();
                     ui.label(b.as_str());
                 } else if let Some(c) = &closed {
-                    ui.label(RichText::new(format!("⚠ {c}")).color(DANGER));
+                    ui.label(RichText::new(format!("⚠ {c}")).color(pal().danger));
                 } else {
-                    ui.label(RichText::new(msg.as_str()).color(MUTED));
+                    ui.label(RichText::new(msg.as_str()).color(pal().muted));
                 }
             });
             ui.add_space(8.0);
