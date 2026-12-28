@@ -131,6 +131,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut close = None;
         let mut new_local = false;
+        let mut shell_pick: Option<(&str, bool)> = None;
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let home = self.active.is_none();
@@ -254,6 +255,28 @@ impl App {
             if ui.add(egui::Button::new(RichText::new("+").size(16.0)).frame(false)).on_hover_text("Yerel terminal aç (Ctrl+Shift+T)").clicked() {
                 new_local = true;
             }
+            // The other local shells, and the same as administrator in a new window.
+            let shells = winsys::local_shells();
+            let more = egui::Button::new(RichText::new("▾").size(13.0).color(MUTED)).frame(false);
+            let (more, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| {
+                for s in &shells {
+                    if ui.button(s.label).clicked() {
+                        shell_pick = Some((s.command, false));
+                        ui.close();
+                    }
+                }
+                if !self.admin {
+                    ui.separator();
+                    ui.label(RichText::new("Yönetici olarak (yeni pencere)").color(MUTED).size(12.0));
+                    for s in &shells {
+                        if ui.button(format!("🛡  {}", s.label)).clicked() {
+                            shell_pick = Some((s.command, true));
+                            ui.close();
+                        }
+                    }
+                }
+            });
+            more.on_hover_text("PowerShell, cmd ya da yönetici olarak aç");
             if ui
                 .add(egui::Button::new(RichText::new("⚡ SSH").size(13.0)).frame(false))
                 .on_hover_text("Kaydetmeden SSH bağlantısı (Ctrl+Shift+S) · uygulamanın kendi SSH'ı, PowerShell kullanılmaz")
@@ -285,6 +308,11 @@ impl App {
         }
         if new_local {
             self.open_local(&ctx);
+        }
+        match shell_pick {
+            Some((shell, true)) => self.open_admin(&ctx, shell),
+            Some((shell, false)) => self.open_shell(&ctx, Some(shell)),
+            None => {}
         }
     }
 

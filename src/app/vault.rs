@@ -23,7 +23,7 @@ impl App {
                 } else if !s.contains('@') {
                     let found = self.filtered_hosts(&s).first().cloned();
                     match found {
-                        Some(h) => self.open_ssh(&ctx, &h),
+                        Some(h) => self.open_host(&ctx, &h),
                         None => {
                             // Not in the list: open the new host form with the typed address filled in.
                             let typed = s.trim();
@@ -100,7 +100,7 @@ impl App {
         if let Some((a, h)) = action {
             match a {
                 0 => self.selected_host = Some(h.id),
-                1 => self.open_ssh(&ctx, &h),
+                1 => self.open_host(&ctx, &h),
                 2 => self.host_editor = Some((h, String::new())),
                 3 => self.open_sftp(&ctx, &h),
                 4 => {
@@ -154,28 +154,55 @@ impl App {
         });
         ui.add_space(10.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label(RichText::new("Bağlantı türü").color(MUTED).size(12.0));
+            ui.horizontal(|ui| {
+                let before = h.kind;
+                ui.selectable_value(&mut h.kind, HostKind::Ssh, "SSH");
+                ui.selectable_value(&mut h.kind, HostKind::Rdp, "Uzak Masaüstü (RDP)");
+                // Move the port along with the type, unless it was changed by hand.
+                if h.kind != before {
+                    match h.kind {
+                        HostKind::Rdp if h.port == store::DEFAULT_PORT => h.port = store::RDP_PORT,
+                        HostKind::Ssh if h.port == store::RDP_PORT => h.port = store::DEFAULT_PORT,
+                        _ => {}
+                    }
+                }
+            });
+            ui.add_space(6.0);
             field(ui, "Adres", &mut h.address, "192.168.1.10 ya da sunucu.com");
             field(ui, "Etiket", &mut h.label, "Web sunucusu");
             field(ui, "Grup", &mut h.group, "Üretim");
             ui.label(RichText::new("Port").color(MUTED).size(12.0));
             ui.add(egui::DragValue::new(&mut h.port).range(1..=65535));
             ui.add_space(6.0);
-            field(ui, "Kullanıcı adı", &mut h.username, "root");
+            if h.is_rdp() {
+                field(ui, "Kullanıcı adı", &mut h.username, "ALAN\\kullanıcı ya da kullanıcı");
+            } else {
+                field(ui, "Kullanıcı adı", &mut h.username, "root");
+            }
             ui.label(RichText::new("Parola").color(MUTED).size(12.0));
             let hint = if h.password_enc.is_empty() { "Boş bırakılırsa bağlanırken sorulur" } else { "Kayıtlı (değiştirmek için yazın)" };
             ui.add(egui::TextEdit::singleline(&mut pw).password(true).hint_text(hint).desired_width(f32::INFINITY));
             if !h.password_enc.is_empty() && ui.small_button("Kayıtlı parolayı sil").clicked() {
                 h.password_enc.clear();
             }
-            ui.add_space(6.0);
-            ui.label(RichText::new("Anahtar").color(MUTED).size(12.0));
-            let current = h.key_id.and_then(|id| keys.iter().find(|k| k.id == id)).map(|k| k.label.clone()).unwrap_or("Yok".into());
-            egui::ComboBox::from_id_salt("hostkey").selected_text(current).width(ui.available_width()).show_ui(ui, |ui| {
-                ui.selectable_value(&mut h.key_id, None, "Yok");
-                for k in &keys {
-                    ui.selectable_value(&mut h.key_id, Some(k.id), k.label.as_str());
-                }
-            });
+            if h.is_rdp() {
+                ui.label(
+                    RichText::new("Windows'un Uzak Masaüstü programı açılır. Parola kayıtlıysa Windows tekrar sormaz.")
+                        .color(MUTED)
+                        .size(12.0),
+                );
+            } else {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Anahtar").color(MUTED).size(12.0));
+                let current = h.key_id.and_then(|id| keys.iter().find(|k| k.id == id)).map(|k| k.label.clone()).unwrap_or("Yok".into());
+                egui::ComboBox::from_id_salt("hostkey").selected_text(current).width(ui.available_width()).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut h.key_id, None, "Yok");
+                    for k in &keys {
+                        ui.selectable_value(&mut h.key_id, Some(k.id), k.label.as_str());
+                    }
+                });
+            }
             ui.add_space(6.0);
             ui.label(RichText::new("Renk").color(MUTED).size(12.0));
             ui.horizontal(|ui| {
@@ -216,6 +243,9 @@ impl App {
             if !pw.is_empty() {
                 h.password_enc = store::protect(&pw);
             }
+            if h.is_rdp() {
+                h.key_id = None;
+            }
             if h.id == 0 {
                 h.id = self.store.new_id();
                 self.store.hosts.push(h.clone());
@@ -225,7 +255,7 @@ impl App {
             self.store.save();
             keep = false;
             if connect {
-                self.open_ssh(&ctx, &h);
+                self.open_host(&ctx, &h);
             }
         }
         if delete {
@@ -342,7 +372,8 @@ impl App {
             self.fwd_editor = Some(Forward { bind_port: 8080, dest_host: "127.0.0.1".into(), dest_port: 80, ..Default::default() });
         }
         ui.add_space(12.0);
-        let hosts = self.store.hosts.clone();
+        // Tunnels go through SSH: Remote Desktop hosts cannot carry one.
+        let hosts: Vec<Host> = self.store.hosts.iter().filter(|h| !h.is_rdp()).cloned().collect();
         if let Some(mut f) = self.fwd_editor.take() {
             let mut keep = true;
             card_frame().show(ui, |ui| {

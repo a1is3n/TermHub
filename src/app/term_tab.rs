@@ -71,7 +71,8 @@ impl App {
         let mut focus_to: Option<usize> = None;
         let mut split_pane: Option<(usize, bool)> = None;
         let hosts = {
-            let mut v = self.store.hosts.clone();
+            // Remote Desktop hosts open their own window, not a pane.
+            let mut v: Vec<Host> = self.store.hosts.iter().filter(|h| !h.is_rdp()).cloned().collect();
             v.sort_by_key(|h| h.title().to_lowercase());
             v
         };
@@ -215,7 +216,7 @@ impl App {
         if let Some((k, host)) = pick {
             let pane = match &host {
                 Some(h) => self.ssh_pane(&ctx, h),
-                None => self.local_pane(&ctx),
+                None => self.local_pane(&ctx, None),
             };
             if let Some(Tab { kind: TabKind::Term(tt), .. }) = self.tabs.get_mut(i)
                 && let Some(slot) = tt.panes.get_mut(k) {
@@ -239,14 +240,14 @@ impl App {
                 self.close_tab(i);
             }
         } else if let Some(k) = reconnect {
-            let (hid, target) = match self.tabs.get(i) {
+            let (hid, target, shell) = match self.tabs.get(i) {
                 Some(Tab { kind: TabKind::Term(tt), .. }) => match tt.panes.get(k) {
-                    Some(Some(p)) => (p.host_id, p.target.clone()),
-                    _ => (None, None),
+                    Some(Some(p)) => (p.host_id, p.target.clone(), p.shell.clone()),
+                    _ => Default::default(),
                 },
-                _ => (None, None),
+                _ => Default::default(),
             };
-            let pane = self.pane_like(&ctx, hid, target);
+            let pane = self.pane_like(&ctx, hid, target, shell);
             if let Some(Tab { kind: TabKind::Term(tt), .. }) = self.tabs.get_mut(i)
                 && let Some(slot) = tt.panes.get_mut(k) {
                     *slot = Some(pane);

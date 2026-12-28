@@ -119,8 +119,10 @@ pub(super) fn host_card(ui: &mut egui::Ui, h: &Host, w: f32, selected: bool) -> 
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
     let title = p.layout_job(job);
     p.galley(egui::pos2(text_x, rect.top() + 14.0), title, TEXT);
-    let user = if h.username.is_empty() { "root".to_string() } else { h.username.clone() };
-    let mut job = egui::text::LayoutJob::single_section(format!("ssh, {user}"), egui::TextFormat::simple(FontId::proportional(12.0), MUTED));
+    let user = if h.username.is_empty() && !h.is_rdp() { "root".to_string() } else { h.username.clone() };
+    let kind = if h.is_rdp() { "rdp" } else { "ssh" };
+    let sub_text = if user.is_empty() { kind.to_string() } else { format!("{kind}, {user}") };
+    let mut job = egui::text::LayoutJob::single_section(sub_text, egui::TextFormat::simple(FontId::proportional(12.0), MUTED));
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
     let sub = p.layout_job(job);
     p.galley(egui::pos2(text_x, rect.top() + 36.0), sub, MUTED);
@@ -144,7 +146,7 @@ pub(super) fn host_card(ui: &mut egui::Ui, h: &Host, w: f32, selected: bool) -> 
             action = Some(1);
             ui.close();
         }
-        if ui.button("📁  SFTP").clicked() {
+        if !h.is_rdp() && ui.button("📁  SFTP").clicked() {
             action = Some(3);
             ui.close();
         }

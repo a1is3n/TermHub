@@ -9,6 +9,7 @@ mod sftp;
 mod store;
 mod term;
 mod theme;
+mod winsys;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
@@ -17,6 +18,8 @@ fn main() -> eframe::Result {
         .position(|a| a == "--screenshot")
         .and_then(|i| args.get(i + 1))
         .map(std::path::PathBuf::from);
+    // Opened again as administrator from the "+" menu, to run this shell.
+    let admin_shell = args.iter().position(|a| a == winsys::ADMIN_ARG).and_then(|i| args.get(i + 1)).cloned();
 
     // Diagnostic: `--probe host port` connects, accepts the host key and stops at the login,
     // printing how far it got. Sends no password.
@@ -52,7 +55,7 @@ fn main() -> eframe::Result {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("TermHub")
+        .with_title(if winsys::is_admin() { "TermHub (Yönetici)" } else { "TermHub" })
         .with_inner_size([1280.0, 800.0])
         // Smallest useful window size.
         .with_min_inner_size([720.0, 440.0])
@@ -68,7 +71,7 @@ fn main() -> eframe::Result {
         }
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("TermHub", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot)))))
+    eframe::run_native("TermHub", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, admin_shell)))))
 }
 
 /// The window and taskbar icon (same picture as the one inside the program file).

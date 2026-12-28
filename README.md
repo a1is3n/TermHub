@@ -9,7 +9,7 @@ yaklaşık 12 MB'lık `.exe`.
 
 ## Özellikler
 
-- **Kasa (sunucu listesi):** sunucuları gruplara ayırma, renk, arama; çift tıkla bağlan.
+- **Kasa (sunucu listesi):** SSH ve Uzak Masaüstü (RDP) sunucularını gruplara ayırma, renk, arama; çift tıkla bağlan.
 - **Hızlı SSH (Ctrl+Shift+S, sekme çubuğundaki ⚡ SSH):** `kullanıcı@adres[:port]` yazıp
   sunucuyu kaydetmeden bağlanma. Bu bağlantılar sadece "Son bağlantılar" listesinde durur. Yalnız adres
   yazılırsa kullanıcı adı sorulur (son kullanılan ad hazır gelir).
@@ -20,7 +20,14 @@ yaklaşık 12 MB'lık `.exe`.
   ve hmac-sha1 de destekleniyor; bunlar listenin en sonunda, modern sunucularda güvenli olanlar seçilir.
 - **Yerel terminal (Ctrl+Shift+T):** PowerShell ya da ayarlardan seçilen kabuk (ConPTY). İsteğe bağlı olarak
   program açılınca kendiliğinden bir sekme açılır (Ayarlar → Açılışta yerel terminal, varsayılan açık).
-  PowerShell'de boş satırda Ctrl+D ile çıkılır.
+  PowerShell'de boş satırda Ctrl+D ile çıkılır. "+" yanındaki **▾** menüsünden PowerShell, Komut İstemi (cmd)
+  ya da kuruluysa PowerShell 7 seçilir.
+- **Yönetici terminali:** ▾ menüsündeki "Yönetici olarak" ile Windows izin sorar ve yönetici olarak yeni bir
+  TermHub penceresi açılır (Windows aynı pencerede yönetici ve normal sekmeyi bir arada çalıştırmaz).
+  O pencerede kasa okunur ama kaydedilmez; sunucu eklemek ya da değiştirmek ilk pencereden yapılır.
+- **Uzak Masaüstü (RDP):** sunucu kaydında bağlantı türü "Uzak Masaüstü" seçilir; bağlanınca Windows'un
+  kendi Uzak Masaüstü programı (mstsc) açılır. Kayıtlı parola dosyaya yazılmaz, yalnız o oturum için
+  Windows kimlik bilgilerine (`TERMSRV/adres`) konur; bu yüzden tekrar sorulmaz.
 - **Sekmeler:** sürükleyerek sıralama, çift tıkla yeniden adlandırma, çoğaltma, orta tıkla kapatma.
 - **Bölmeler:** sınırsız sayıda sağa (Ctrl+Shift+D) ve aşağı (Ctrl+Shift+E) bölme, çizgileri
   sürükleyerek boyutlandırma. `exit` yazılan bölme kendiliğinden kapanır, klavye yandakine geçer.
@@ -129,6 +136,7 @@ AES-256-GCM. Başlıkta adres, kullanıcı adı ya da parola görünmez.
 | `src/sftp.rs` | SFTP oturumu ve dosya işlemleri |
 | `src/forward.rs` | Yerel port yönlendirme (direct-tcpip) |
 | `src/store.rs` | Kayıtlı veriler (`data.json`), ayarlar, DPAPI şifreleme |
+| `src/winsys.rs` | Windows yardımcıları: yerel kabuk listesi, yönetici penceresi (UAC), Uzak Masaüstü (.rdp dosyası + kimlik bilgisi) |
 | `src/backup.rs` | Kasa yedeği: toplama, şifreleme (Argon2id + AES-256-GCM), birleştirerek içe aktarma, Google Drive klasörünü bulma |
 | `src/theme.rs`, `src/schemes.rs` | Arayüz renkleri, terminal temaları, yazı tipleri |
 | `build.rs` | Windows programına simge ve sürüm bilgisini gömer |
@@ -142,12 +150,12 @@ ve tokio üzerinde çalışır, ekranla `Arc<Mutex<Shared>>` üzerinden konuşur
   arkasında) açar, yaklaşık 120 kare çizer, resmini kaydeder ve kapanır. Bu kipte örnek (demo)
   veriler kullanılır, gerçek `data.json` okunmaz.
   Ek senaryolar ortam değişkenleriyle açılır:
-  `TERMHUB_SHOT_LOCAL` (yerel terminal açar), `TERMHUB_SHOT_SPLIT` (2 sağa 1 aşağı bölme),
+  `TERMHUB_SHOT_LOCAL` (yerel terminal açar; `=cmd.exe` gibi bir değerle o kabuğu), `TERMHUB_SHOT_SPLIT` (2 sağa 1 aşağı bölme),
   `TERMHUB_SHOT_TWO` (iki sekme), `TERMHUB_SHOT_EXIT` (`exit` yazar; `=ctrld` ise Ctrl+D),
   `TERMHUB_SHOT_SCROLL` (300 satır yazıp geri kaydırır), `TERMHUB_SHOT_SEL` (seçim + kaydırma),
   `TERMHUB_SHOT_GHOST` (geçmiş önerisi), `TERMHUB_SHOT_QUICK` (hızlı SSH kutusu; `=user` ise kullanıcı adı sorusu),
   `TERMHUB_SHOT_PANEL`, `TERMHUB_SHOT_SETTINGS`, `TERMHUB_SHOT_CONFIRM` (silme onayı),
-  `TERMHUB_SHOT_BACKUP` (Yedekleme kartı), `TERMHUB_NO_BOTTOM`.
+  `TERMHUB_SHOT_BACKUP` (Yedekleme kartı), `TERMHUB_SHOT_RDP` (RDP sunucusu ve düzenleyicisi), `TERMHUB_NO_BOTTOM`.
 - `termhub.exe --probe adres [port]` — sunucuya bağlanır, anahtar değişimini yapar, sunucu
   anahtarını gösterir ve şifre adımında durur (şifre göndermez). Algoritma uyumluluğunu denemek için.
 

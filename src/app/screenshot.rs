@@ -11,6 +11,23 @@ impl App {
             self.store.settings.scheme = 13; // a different dark scheme (Tokyo Night), to see the preview change
             self.store.settings.font = "Cascadia Mono".into();
         }
+        if self.frame == 2 && std::env::var("TERMHUB_SHOT_RDP").is_ok() {
+            // A Remote Desktop host in the list, and its editor open.
+            let id = self.store.new_id();
+            let h = Host {
+                id,
+                label: "Muhasebe PC".into(),
+                group: "Ev".into(),
+                address: "10.0.0.40".into(),
+                port: store::RDP_PORT,
+                username: "OFIS\\ayse".into(),
+                color: 6,
+                kind: HostKind::Rdp,
+                ..Default::default()
+            };
+            self.store.hosts.push(h.clone());
+            self.host_editor = Some((h, String::new()));
+        }
         if self.frame == 2 && std::env::var("TERMHUB_SHOT_BACKUP").is_ok() {
             self.section = Section::Settings;
             self.store.backup.dir = "G:\\Drive'ım\\TermHub".into();
@@ -40,7 +57,11 @@ impl App {
             if std::env::var("TERMHUB_SHOT_TWO").is_ok() {
                 self.open_local(ctx);
             }
-            self.open_local(ctx);
+            // TERMHUB_SHOT_LOCAL=cmd.exe (or another shell): that shell instead of the default one.
+            match std::env::var("TERMHUB_SHOT_LOCAL").ok().filter(|v| v.ends_with(".exe")) {
+                Some(shell) => self.open_shell(ctx, Some(&shell)),
+                None => self.open_local(ctx),
+            }
             if let Some(Tab { kind: TabKind::Term(t), .. }) = self.tabs.last()
                 && let Some(p) = t.focused() {
                     let cmd: &[u8] = if std::env::var("TERMHUB_SHOT_EXIT").as_deref() == Ok("ctrld") { b"\x04" } else if std::env::var("TERMHUB_SHOT_EXIT").is_ok() { b"exit\r" } else { b"Get-ChildItem | Select-Object -First 8\r" };

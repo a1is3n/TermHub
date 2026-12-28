@@ -16,9 +16,26 @@ pub struct Host {
     pub password_enc: String,
     pub key_id: Option<u64>,
     pub color: usize,
+    /// How to connect: SSH in a tab, or Windows Remote Desktop (mstsc) in its own window.
+    pub kind: HostKind,
 }
 
+/// The connection type of a saved host.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HostKind {
+    #[default]
+    Ssh,
+    Rdp,
+}
+
+pub const RDP_PORT: u16 = 3389;
+
 impl Host {
+    pub fn is_rdp(&self) -> bool {
+        self.kind == HostKind::Rdp
+    }
+
     pub fn title(&self) -> String {
         if self.label.trim().is_empty() {
             self.address.clone()
@@ -198,6 +215,11 @@ impl Store {
                 ..Default::default()
             },
         }
+    }
+
+    /// Never write `data.json` from here (a second window, opened as administrator).
+    pub fn set_read_only(&mut self) {
+        self.read_only = true;
     }
 
     pub fn save(&self) {

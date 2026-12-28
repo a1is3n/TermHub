@@ -63,6 +63,7 @@ pub struct BHost {
     pub password: String,
     pub key_id: Option<u64>,
     pub color: usize,
+    pub kind: store::HostKind,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
@@ -122,6 +123,7 @@ pub fn collect(s: &Store, with_settings: bool) -> (Payload, Vec<String>) {
                 password,
                 key_id: h.key_id,
                 color: h.color,
+                kind: h.kind,
             }
         })
         .collect();
@@ -276,7 +278,8 @@ impl Summary {
 }
 
 fn same_host(h: &Host, b: &BHost) -> bool {
-    h.address.trim().eq_ignore_ascii_case(b.address.trim())
+    h.kind == b.kind
+        && h.address.trim().eq_ignore_ascii_case(b.address.trim())
         && h.username.trim() == b.username.trim()
         && (if h.port == 0 { store::DEFAULT_PORT } else { h.port }) == (if b.port == 0 { store::DEFAULT_PORT } else { b.port })
 }
@@ -372,6 +375,7 @@ pub fn apply(s: &mut Store, p: Payload, key_dir: &Path) -> Summary {
                     password_enc: store::protect(&b.password),
                     key_id,
                     color: b.color,
+                    kind: b.kind,
                 });
                 sum.hosts_new += 1;
                 id

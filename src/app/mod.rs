@@ -4,8 +4,9 @@
 use crate::forward::Tunnel;
 use crate::session::{Prompt, Reply, Session, SshTarget, Status};
 use crate::sftp::{self, Entry, Job, Sftp};
-use crate::store::{self, Forward, Host, Snippet, SshKey, Store};
+use crate::store::{self, Forward, Host, HostKind, Snippet, SshKey, Store};
 use crate::term::TermView;
+use crate::winsys;
 use crate::theme::{self, ACCENT, CARD, CARD_HOVER, DANGER, HOST_COLORS, MUTED, SIDEBAR, TEXT, TOPBAR};
 use egui::{Align, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
 use std::collections::HashMap;
@@ -67,6 +68,8 @@ struct Pane {
     view: TermView,
     host_id: Option<u64>,
     target: Option<SshTarget>,
+    /// The shell of a local pane (None: an SSH pane), so a copy or reconnect opens the same one.
+    shell: Option<String>,
 }
 
 /// A terminal tab: one pane, or several split right/down. `None` is a pane still choosing where to connect.
@@ -129,6 +132,10 @@ pub struct App {
     quick_user: Option<String>,
     /// The start-up work (the local terminal tab) has been done.
     started: bool,
+    /// This program runs as administrator: local terminals are administrator ones.
+    admin: bool,
+    /// Opened as an administrator window for this shell; the vault is not saved here.
+    admin_shell: Option<String>,
     /// A delete waiting for confirmation, with the question to show.
     confirm: Option<(Confirm, String)>,
     /// The backup card and the automatic backup.
@@ -136,10 +143,15 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
+    /// `admin_shell`: this window was opened as administrator from another one, to run that shell.
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, admin_shell: Option<String>) -> Self {
         theme::fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx);
-        let store = if screenshot.is_some() { Store::demo() } else { Store::load() };
+        let mut store = if screenshot.is_some() { Store::demo() } else { Store::load() };
+        if admin_shell.is_some() {
+            // The first window keeps saving the vault; two windows writing it would undo each other.
+            store.set_read_only();
+        }
         App {
             store,
             section: Section::Hosts,
@@ -165,6 +177,8 @@ impl App {
             quick: None,
             quick_user: None,
             started: false,
+            admin: winsys::is_admin(),
+            admin_shell,
             confirm: None,
             bk: BackupState::default(),
         }
@@ -194,16 +208,18 @@ impl App {
         self.store.log(&format!("{}@{}", target.username, target.address), "Bağlantı başlatıldı");
         self.store.save();
         self.pw_input.clear();
-        Pane { session, view: TermView::default(), host_id: Some(host.id).filter(|id| *id != 0), target: Some(target) }
+        Pane { session, view: TermView::default(), host_id: Some(host.id).filter(|id| *id != 0), target: Some(target), shell: None }
     }
 
-    fn local_pane(&self, ctx: &egui::Context) -> Pane {
-        let session = Session::local(&self.store.settings.local_shell, self.store.settings.scrollback, ctx.clone());
-        Pane { session, view: TermView::default(), host_id: None, target: None }
+    /// A local terminal: `shell`, or the one chosen in the settings.
+    fn local_pane(&self, ctx: &egui::Context, shell: Option<&str>) -> Pane {
+        let shell = shell.unwrap_or(&self.store.settings.local_shell).to_string();
+        let session = Session::local(&shell, self.store.settings.scrollback, ctx.clone());
+        Pane { session, view: TermView::default(), host_id: None, target: None, shell: Some(shell) }
     }
 
     /// A new pane connected like an existing one (same server, or a new local shell).
-    fn pane_like(&mut self, ctx: &egui::Context, host_id: Option<u64>, target: Option<SshTarget>) -> Pane {
+    fn pane_like(&mut self, ctx: &egui::Context, host_id: Option<u64>, target: Option<SshTarget>, shell: Option<String>) -> Pane {
         if let Some(h) = host_id.and_then(|id| self.store.host(id)).cloned() {
             return self.ssh_pane(ctx, &h);
         }
@@ -211,9 +227,9 @@ impl App {
             Some(mut t) => {
                 t.known = self.store.known_hosts.clone();
                 let session = Session::ssh(t.clone(), self.store.settings.scrollback, ctx.clone());
-                Pane { session, view: TermView::default(), host_id: None, target: Some(t) }
+                Pane { session, view: TermView::default(), host_id: None, target: Some(t), shell: None }
             }
-            None => self.local_pane(ctx),
+            None => self.local_pane(ctx, shell.as_deref()),
         }
     }
 
@@ -227,18 +243,60 @@ impl App {
         self.active = Some(self.tabs.len() - 1);
     }
 
+    /// A saved host: SSH in a tab, or Remote Desktop in its own window.
+    fn open_host(&mut self, ctx: &egui::Context, host: &Host) {
+        if host.is_rdp() {
+            self.open_rdp(ctx, host);
+        } else {
+            self.open_ssh(ctx, host);
+        }
+    }
+
+    fn open_rdp(&mut self, ctx: &egui::Context, host: &Host) {
+        let password = store::unprotect(&host.password_enc);
+        let port = if host.port == 0 { store::RDP_PORT } else { host.port };
+        match winsys::open_rdp(host.id, &host.address, port, &host.username, password.as_deref()) {
+            Ok(()) => {
+                let who = if host.username.trim().is_empty() { host.address.clone() } else { format!("{}@{}", host.username.trim(), host.address) };
+                self.store.log(&who, "Uzak Masaüstü başlatıldı");
+                self.store.save();
+                self.notify(ctx, format!("Uzak Masaüstü açılıyor: {}", host.title()));
+            }
+            Err(e) => self.notify(ctx, e),
+        }
+    }
+
     fn open_local(&mut self, ctx: &egui::Context) {
-        let pane = self.local_pane(ctx);
-        self.tabs.push(Tab { title: "Yerel terminal".into(), color: MUTED, kind: TabKind::Term(TermTab::single(pane)) });
+        self.open_shell(ctx, None);
+    }
+
+    /// A new local terminal tab with `shell` (None: the one in the settings).
+    fn open_shell(&mut self, ctx: &egui::Context, shell: Option<&str>) {
+        let pane = self.local_pane(ctx, shell);
+        let mut title = winsys::shell_title(pane.shell.as_deref().unwrap_or_default());
+        let mut color = MUTED;
+        if self.admin {
+            title = format!("Yönetici: {title}");
+            color = DANGER;
+        }
+        self.tabs.push(Tab { title, color, kind: TabKind::Term(TermTab::single(pane)) });
         self.active = Some(self.tabs.len() - 1);
+    }
+
+    /// "Yönetici olarak": a new window as administrator (Windows asks), with `shell` open in it.
+    fn open_admin(&mut self, ctx: &egui::Context, shell: &str) {
+        match winsys::open_admin_window(shell) {
+            Ok(()) => self.notify(ctx, "Yönetici penceresi açılıyor"),
+            Err(e) => self.notify(ctx, e),
+        }
     }
 
     /// Right-click "Çoğalt": a new tab next to it, connected the same way.
     fn duplicate_tab(&mut self, ctx: &egui::Context, i: usize) {
         let Some(Tab { title, color, kind: TabKind::Term(t) }) = self.tabs.get(i) else { return };
         let (title, color) = (title.clone(), *color);
-        let (hid, target) = t.focused().map(|p| (p.host_id, p.target.clone())).unwrap_or((None, None));
-        let pane = self.pane_like(ctx, hid, target);
+        let (hid, target, shell) = t.focused().map(|p| (p.host_id, p.target.clone(), p.shell.clone())).unwrap_or_default();
+        let pane = self.pane_like(ctx, hid, target, shell);
         self.tabs.insert(i + 1, Tab { title, color, kind: TabKind::Term(TermTab::single(pane)) });
         self.active = Some(i + 1);
     }
@@ -402,7 +460,10 @@ impl eframe::App for App {
         if !self.started {
             self.started = true;
             // Screenshot runs script their own tabs.
-            if self.screenshot.is_none() && self.store.settings.local_on_start && self.tabs.is_empty() {
+            if let Some(shell) = self.admin_shell.clone() {
+                self.open_shell(&ctx, Some(&shell));
+                self.notify(&ctx, "Yönetici penceresi: kasadaki değişiklikler bu pencerede kaydedilmez");
+            } else if self.screenshot.is_none() && self.store.settings.local_on_start && self.tabs.is_empty() {
                 self.open_local(&ctx);
             }
         }
