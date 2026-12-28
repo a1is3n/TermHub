@@ -3,21 +3,21 @@
 use super::*;
 
 pub(super) fn accent_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.to_string()).color(Color32::WHITE).strong()).fill(ACCENT)
+    egui::Button::new(RichText::new(text.to_string()).color(theme::on_fill(pal().accent)).strong()).fill(pal().accent)
 }
 
 pub(super) fn card_frame() -> Frame {
-    Frame::new().fill(CARD).corner_radius(10).inner_margin(Margin::same(14))
+    Frame::new().fill(pal().card).corner_radius(10).inner_margin(Margin::same(14))
 }
 
 pub(super) fn header(ui: &mut egui::Ui, title: &str, sub: &str) {
     ui.label(RichText::new(title).size(20.0).strong());
-    ui.label(RichText::new(sub).color(MUTED));
+    ui.label(RichText::new(sub).color(pal().muted));
     ui.add_space(12.0);
 }
 
 pub(super) fn field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
-    ui.label(RichText::new(label).color(MUTED).size(12.0));
+    ui.label(RichText::new(label).color(pal().muted).size(12.0));
     ui.add(egui::TextEdit::singleline(value).hint_text(hint.to_string()).desired_width(f32::INFINITY));
     ui.add_space(6.0);
 }
@@ -25,30 +25,30 @@ pub(super) fn field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &s
 pub(super) fn empty_state(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str) {
     ui.add_space(60.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(icon).size(42.0).color(MUTED));
+        ui.label(RichText::new(icon).size(42.0).color(pal().muted));
         ui.add_space(8.0);
         ui.label(RichText::new(title).size(17.0).strong());
-        ui.label(RichText::new(sub).color(MUTED));
+        ui.label(RichText::new(sub).color(pal().muted));
     });
 }
 
 pub(super) fn nav_item(ui: &mut egui::Ui, icon: &str, name: &str, selected: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
     let fill = if selected {
-        CARD_HOVER
+        pal().card_hover
     } else if resp.hovered() {
-        CARD
+        pal().card
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, 8.0, fill);
-    let color = if selected { TEXT } else { MUTED };
+    let color = if selected { pal().text } else { pal().muted };
     ui.painter().text(
         rect.left_center() + Vec2::new(14.0, 0.0),
         egui::Align2::LEFT_CENTER,
         icon,
         FontId::proportional(15.0),
-        if selected { ACCENT } else { color },
+        if selected { pal().accent } else { color },
     );
     ui.painter().text(rect.left_center() + Vec2::new(42.0, 0.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(14.0), color);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -60,7 +60,7 @@ pub(super) fn tab_button(ui: &mut egui::Ui, title: &str, selected: bool, color: 
     let galley = ui.ctx().fonts_mut(|f| {
         let mut job = egui::text::LayoutJob::single_section(
             title.to_string(),
-            egui::TextFormat::simple(font.clone(), if selected { TEXT } else { MUTED }),
+            egui::TextFormat::simple(font.clone(), if selected { pal().text } else { pal().muted }),
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(180.0);
         f.layout_job(job)
@@ -72,24 +72,24 @@ pub(super) fn tab_button(ui: &mut egui::Ui, title: &str, selected: bool, color: 
         None => resp,
     };
     let fill = if selected {
-        theme::MAIN
+        pal().main
     } else if resp.hovered() {
-        CARD
+        pal().card
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     ui.painter().circle_filled(rect.left_center() + Vec2::new(14.0, 0.0), 4.0, color);
     let gh = galley.size().y;
-    ui.painter().galley(rect.left_center() + Vec2::new(26.0, -gh / 2.0), galley, TEXT);
+    ui.painter().galley(rect.left_center() + Vec2::new(26.0, -gh / 2.0), galley, pal().text);
     let mut x_clicked = false;
     if closable {
         let xr = egui::Rect::from_center_size(rect.right_center() - Vec2::new(14.0, 0.0), Vec2::splat(18.0));
         let hovered_x = resp.hover_pos().map(|p| xr.contains(p)).unwrap_or(false);
         if hovered_x {
-            ui.painter().rect_filled(xr, 4.0, CARD_HOVER);
+            ui.painter().rect_filled(xr, 4.0, pal().card_hover);
         }
-        ui.painter().text(xr.center(), egui::Align2::CENTER_CENTER, "×", FontId::proportional(14.0), if hovered_x { TEXT } else { MUTED });
+        ui.painter().text(xr.center(), egui::Align2::CENTER_CENTER, "×", FontId::proportional(14.0), if hovered_x { pal().text } else { pal().muted });
         if resp.clicked() && hovered_x {
             x_clicked = true;
         }
@@ -97,40 +97,47 @@ pub(super) fn tab_button(ui: &mut egui::Ui, title: &str, selected: bool, color: 
     (resp, x_clicked)
 }
 
+/// A server's logo, or the first letter of its name on its colour.
+pub(super) fn host_icon(p: &egui::Painter, h: &Host, logo: Option<&egui::TextureHandle>, rect: egui::Rect) {
+    if let Some(t) = logo {
+        return super::logos::paint_logo(p, t, rect);
+    }
+    p.rect_filled(rect, 9.0, HOST_COLORS[h.color % HOST_COLORS.len()]);
+    let initial: String = h.title().chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    p.text(rect.center(), egui::Align2::CENTER_CENTER, initial, FontId::proportional(18.0), Color32::WHITE);
+}
+
 /// 0 select, 1 connect, 2 edit, 3 sftp, 4 duplicate, 5 delete.
-pub(super) fn host_card(ui: &mut egui::Ui, h: &Host, w: f32, selected: bool) -> Option<u8> {
+pub(super) fn host_card(ui: &mut egui::Ui, h: &Host, logo: Option<&egui::TextureHandle>, w: f32, selected: bool) -> Option<u8> {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 66.0), Sense::click());
     let mut action = None;
     let hovered = resp.hovered();
-    let fill = if hovered || selected { CARD_HOVER } else { CARD };
+    let fill = if hovered || selected { pal().card_hover } else { pal().card };
     let p = ui.painter().clone();
     p.rect_filled(rect, 10.0, fill);
     if selected {
-        p.rect_stroke(rect, 10.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, 10.0, Stroke::new(1.0, pal().accent), egui::StrokeKind::Inside);
     }
     let icon = egui::Rect::from_min_size(rect.left_top() + Vec2::new(12.0, 13.0), Vec2::splat(40.0));
-    let c = HOST_COLORS[h.color % HOST_COLORS.len()];
-    p.rect_filled(icon, 9.0, c);
-    let initial: String = h.title().chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-    p.text(icon.center(), egui::Align2::CENTER_CENTER, initial, FontId::proportional(18.0), Color32::WHITE);
+    host_icon(&p, h, logo, icon);
     let text_x = icon.right() + 12.0;
     let max_w = (rect.right() - text_x - 36.0).max(20.0);
-    let mut job = egui::text::LayoutJob::single_section(h.title(), egui::TextFormat::simple(FontId::proportional(14.5), TEXT));
+    let mut job = egui::text::LayoutJob::single_section(h.title(), egui::TextFormat::simple(FontId::proportional(14.5), pal().text));
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
     let title = p.layout_job(job);
-    p.galley(egui::pos2(text_x, rect.top() + 14.0), title, TEXT);
+    p.galley(egui::pos2(text_x, rect.top() + 14.0), title, pal().text);
     let user = if h.username.is_empty() && !h.is_rdp() { "root".to_string() } else { h.username.clone() };
     let kind = if h.is_rdp() { "rdp" } else { "ssh" };
     let sub_text = if user.is_empty() { kind.to_string() } else { format!("{kind}, {user}") };
-    let mut job = egui::text::LayoutJob::single_section(sub_text, egui::TextFormat::simple(FontId::proportional(12.0), MUTED));
+    let mut job = egui::text::LayoutJob::single_section(sub_text, egui::TextFormat::simple(FontId::proportional(12.0), pal().muted));
     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
     let sub = p.layout_job(job);
-    p.galley(egui::pos2(text_x, rect.top() + 36.0), sub, MUTED);
+    p.galley(egui::pos2(text_x, rect.top() + 36.0), sub, pal().muted);
     if hovered {
         let er = egui::Rect::from_center_size(rect.right_center() - Vec2::new(20.0, 0.0), Vec2::splat(26.0));
         let over = resp.hover_pos().map(|q| er.contains(q)).unwrap_or(false);
-        p.rect_filled(er, 6.0, if over { theme::FIELD } else { Color32::TRANSPARENT });
-        p.text(er.center(), egui::Align2::CENTER_CENTER, "✏", FontId::proportional(14.0), if over { TEXT } else { MUTED });
+        p.rect_filled(er, 6.0, if over { pal().field } else { Color32::TRANSPARENT });
+        p.text(er.center(), egui::Align2::CENTER_CENTER, "✏", FontId::proportional(14.0), if over { pal().text } else { pal().muted });
         if resp.clicked() && over {
             return Some(2);
         }
@@ -159,7 +166,7 @@ pub(super) fn host_card(ui: &mut egui::Ui, h: &Host, w: f32, selected: bool) -> 
             ui.close();
         }
         ui.separator();
-        if ui.button(RichText::new("🗑  Sil").color(DANGER)).clicked() {
+        if ui.button(RichText::new("🗑  Sil").color(pal().danger)).clicked() {
             action = Some(5);
             ui.close();
         }
@@ -168,13 +175,13 @@ pub(super) fn host_card(ui: &mut egui::Ui, h: &Host, w: f32, selected: bool) -> 
 }
 
 pub(super) fn list_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, buttons: impl FnOnce(&mut egui::Ui)) {
-    Frame::new().fill(CARD).corner_radius(10).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+    Frame::new().fill(pal().card).corner_radius(10).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(RichText::new(icon).size(18.0).color(ACCENT));
+            ui.label(RichText::new(icon).size(18.0).color(pal().accent));
             ui.vertical(|ui| {
                 ui.label(RichText::new(title).strong());
-                ui.label(RichText::new(sub).color(MUTED).size(12.0));
+                ui.label(RichText::new(sub).color(pal().muted).size(12.0));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), buttons);
         });
@@ -205,7 +212,7 @@ pub(super) fn prompt_modal(ctx: &egui::Context, p: &Prompt, pw: &mut String) -> 
         match p {
             Prompt::HostKey { host, key_type, fingerprint, changed } => {
                 if *changed {
-                    ui.label(RichText::new("⚠ Sunucu anahtarı değişti!").size(17.0).strong().color(DANGER));
+                    ui.label(RichText::new("⚠ Sunucu anahtarı değişti!").size(17.0).strong().color(pal().danger));
                     ui.label("Bu sunucunun anahtarı daha önce kaydedilenden farklı. Biri araya girmiş olabilir. Emin değilseniz bağlanmayın.");
                 } else {
                     ui.label(RichText::new("Yeni sunucu").size(17.0).strong());
@@ -213,7 +220,7 @@ pub(super) fn prompt_modal(ctx: &egui::Context, p: &Prompt, pw: &mut String) -> 
                 }
                 ui.add_space(8.0);
                 ui.label(RichText::new(host.as_str()).strong());
-                ui.label(RichText::new(format!("{key_type}\n{fingerprint}")).monospace().color(MUTED));
+                ui.label(RichText::new(format!("{key_type}\n{fingerprint}")).monospace().color(pal().muted));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui.add(accent_button("Kabul et ve bağlan")).clicked() {
@@ -227,10 +234,10 @@ pub(super) fn prompt_modal(ctx: &egui::Context, p: &Prompt, pw: &mut String) -> 
             Prompt::Password { who, retry, note } => {
                 ui.label(RichText::new("Parola gerekli").size(17.0).strong());
                 if let Some(n) = note {
-                    ui.label(RichText::new(n.as_str()).color(DANGER));
+                    ui.label(RichText::new(n.as_str()).color(pal().danger));
                 }
                 if *retry {
-                    ui.label(RichText::new("Parola yanlış, tekrar deneyin.").color(DANGER));
+                    ui.label(RichText::new("Parola yanlış, tekrar deneyin.").color(pal().danger));
                 }
                 ui.label(who.as_str());
                 ui.add_space(8.0);
@@ -264,7 +271,7 @@ pub(super) fn confirm_modal(ctx: &egui::Context, id: &str, title: &str, question
         ui.label(question);
         ui.add_space(14.0);
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("🗑 Sil").color(Color32::WHITE).strong()).fill(DANGER)).clicked() {
+            if ui.add(egui::Button::new(RichText::new("🗑 Sil").color(theme::on_fill(pal().danger)).strong()).fill(pal().danger)).clicked() {
                 out = Some(true);
             }
             if ui.button("Vazgeç").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {

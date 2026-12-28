@@ -161,6 +161,13 @@ pub struct Store {
     /// Quick connections typed without saving a host ("user@host:port"), newest first.
     pub recent: Vec<String>,
     pub backup: BackupConfig,
+    /// Logos of the headings in the host list: heading ("rdp", "ssh", "ssh/Group") to the PNG's
+    /// name in `icon_dir`.
+    pub icons: std::collections::BTreeMap<String, String>,
+    /// Keyboard shortcuts changed by the person: action to keys ("Ctrl+Shift+T"), empty for none.
+    pub shortcuts: std::collections::BTreeMap<String, String>,
+    /// Quick Remote Desktop connections, newest first.
+    pub recent_rdp: Vec<String>,
     #[serde(skip)]
     pub demo: bool,
     /// Goes up at every save: the automatic backup watches it.
@@ -177,6 +184,11 @@ pub struct Store {
 /// Where imported key files are written.
 pub fn key_dir() -> PathBuf {
     data_path().with_file_name("keys")
+}
+
+/// Where the headings' logos are kept.
+pub fn icon_dir() -> PathBuf {
+    data_path().with_file_name("icons")
 }
 
 pub fn data_path() -> PathBuf {
@@ -217,13 +229,13 @@ impl Store {
         }
     }
 
-    /// Never write `data.json` from here (a second window, opened as administrator).
-    pub fn set_read_only(&mut self) {
-        self.read_only = true;
+    /// False when `save` does nothing here.
+    pub fn can_save(&self) -> bool {
+        !self.demo && !self.read_only
     }
 
     pub fn save(&self) {
-        if self.demo || self.read_only {
+        if !self.can_save() {
             return;
         }
         self.revision.set(self.revision.get() + 1);

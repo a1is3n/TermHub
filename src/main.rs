@@ -2,8 +2,10 @@
 
 mod app;
 mod backup;
+mod elevate;
 mod schemes;
 mod forward;
+mod rdp;
 mod session;
 mod sftp;
 mod store;
@@ -13,13 +15,16 @@ mod winsys;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
+    // The part that runs an administrator terminal: no window, no vault.
+    if args.get(1).is_some_and(|a| a == elevate::HOST_ARG) {
+        elevate::host_main(&args[2..]);
+        return Ok(());
+    }
     let screenshot = args
         .iter()
         .position(|a| a == "--screenshot")
         .and_then(|i| args.get(i + 1))
         .map(std::path::PathBuf::from);
-    // Opened again as administrator from the "+" menu, to run this shell.
-    let admin_shell = args.iter().position(|a| a == winsys::ADMIN_ARG).and_then(|i| args.get(i + 1)).cloned();
 
     // Diagnostic: `--probe host port` connects, accepts the host key and stops at the login,
     // printing how far it got. Sends no password.
@@ -71,7 +76,7 @@ fn main() -> eframe::Result {
         }
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("TermHub", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, admin_shell)))))
+    eframe::run_native("TermHub", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot)))))
 }
 
 /// The window and taskbar icon (same picture as the one inside the program file).

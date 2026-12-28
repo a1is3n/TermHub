@@ -1,21 +1,25 @@
-//! Windows helpers: the local shells to offer, an administrator window, and Remote Desktop (mstsc).
+//! Windows helpers: the local shells to offer and Remote Desktop (mstsc).
 
-/// A local shell that can be opened in a tab: the name shown and the command started.
+/// A local shell in the "+" menu: the name shown, the command started, and whether it opens as
+/// administrator.
 pub struct Shell {
+    /// Its name among the shortcuts.
+    pub id: &'static str,
     pub label: &'static str,
     pub command: &'static str,
+    pub admin: bool,
 }
 
-/// The shells offered in the "+" menu: PowerShell and cmd always, PowerShell 7 when it is installed.
-pub fn local_shells() -> Vec<Shell> {
-    let mut v = vec![
-        Shell { label: "PowerShell", command: "powershell.exe" },
-        Shell { label: "Komut İstemi (cmd)", command: "cmd.exe" },
-    ];
-    if on_path("pwsh.exe") {
-        v.push(Shell { label: "PowerShell 7", command: "pwsh.exe" });
-    }
-    v
+pub const LOCAL_SHELLS: [Shell; 4] = [
+    Shell { id: "cmd", label: "cmd", command: "cmd.exe", admin: false },
+    Shell { id: "cmd-admin", label: "cmd yönetici", command: "cmd.exe", admin: true },
+    Shell { id: "powershell", label: "PowerShell", command: "powershell.exe", admin: false },
+    Shell { id: "powershell-admin", label: "PowerShell yönetici", command: "powershell.exe", admin: true },
+];
+
+/// The administrator shell with this id.
+pub fn admin_shell(id: &str) -> Option<&'static Shell> {
+    LOCAL_SHELLS.iter().find(|s| s.admin && s.id == id)
 }
 
 /// The tab title for a shell command: "PowerShell", "cmd", or the program's name.
@@ -31,12 +35,40 @@ pub fn shell_title(command: &str) -> String {
     }
 }
 
-fn on_path(exe: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
+/// Asks for a PNG file with the system's own dialog, on its own thread; `done` gets the choice.
+pub fn pick_png(done: impl FnOnce(Option<std::path::PathBuf>) + Send + 'static) {
+    std::thread::spawn(move || done(open_dialog()));
 }
 
-/// The argument that opens a new window as administrator with a local shell in it.
-pub const ADMIN_ARG: &str = "--admin-shell";
+#[cfg(windows)]
+fn open_dialog() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW};
+    use windows::core::{PCWSTR, PWSTR, w};
+    let mut file = vec![0u16; 4096];
+    let filter = wide("PNG resmi (*.png)\0*.png\0");
+    let mut o = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        lpstrFile: PWSTR(file.as_mut_ptr()),
+        nMaxFile: file.len() as u32,
+        lpstrTitle: w!("Logo seç (PNG)"),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    if !unsafe { GetOpenFileNameW(&mut o) }.as_bool() {
+        return None;
+    }
+    let len = file.iter().position(|c| *c == 0).unwrap_or(file.len());
+    Some(std::ffi::OsString::from_wide(&file[..len]).into())
+}
+
+#[cfg(not(windows))]
+fn open_dialog() -> Option<std::path::PathBuf> {
+    let out = std::process::Command::new("zenity").args(["--file-selection", "--file-filter=*.png"]).output().ok()?;
+    let path = String::from_utf8(out.stdout).ok()?;
+    Some(path.trim_end().into()).filter(|_| out.status.success())
+}
 
 /// True when this program runs as administrator (elevated).
 #[cfg(windows)]
@@ -50,31 +82,8 @@ pub fn is_admin() -> bool {
 }
 
 #[cfg(windows)]
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// Starts this program again as administrator (Windows asks for permission) with `shell` open in it.
-#[cfg(windows)]
-pub fn open_admin_window(shell: &str) -> Result<(), String> {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if shell.contains('"') {
-        return Err("Kabuk adı geçersiz".into());
-    }
-    let params = format!("{ADMIN_ARG} \"{shell}\"");
-    let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&params));
-    let r = unsafe {
-        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), SW_SHOWNORMAL)
-    };
-    // Values above 32 mean it started; below, Windows refused or the person said no.
-    if r as usize > 32 { Ok(()) } else { Err("Yönetici izni verilmedi".into()) }
-}
-
-#[cfg(not(windows))]
-pub fn open_admin_window(_shell: &str) -> Result<(), String> {
-    Err("Yönetici penceresi yalnız Windows'ta açılır".into())
 }
 
 /// The .rdp file for a host: address, port and user name. No password is ever written into it.

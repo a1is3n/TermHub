@@ -89,7 +89,7 @@ pub fn runtime() -> Result<tokio::runtime::Runtime, String> {
 }
 
 impl Session {
-    fn new_shared(rows: u16, cols: u16, scrollback: usize) -> Arc<Mutex<Shared>> {
+    pub(crate) fn new_shared(rows: u16, cols: u16, scrollback: usize) -> Arc<Mutex<Shared>> {
         Arc::new(Mutex::new(Shared {
             parser: vt100::Parser::new(nz(rows), nz(cols), scrollback),
             status: Status::Connecting,
@@ -135,6 +135,36 @@ impl Session {
                 s.status = Status::Closed(format!("Kabuk başlatılamadı: {e}"));
             }
         Session { shared, tx, reply_tx, size: (rows, cols) }
+    }
+
+    /// The administrator shell `id` (see `winsys::LOCAL_SHELLS`). `window` is where Windows shows
+    /// its question.
+    #[cfg(windows)]
+    pub fn admin(id: &'static str, window: isize, scrollback: usize, ctx: egui::Context) -> Self {
+        let (rows, cols) = (24, 80);
+        let shared = Self::new_shared(rows, cols, scrollback);
+        let (tx, rx) = unbounded_channel();
+        let (reply_tx, _reply_rx) = mpsc::channel();
+        let (sh, answer_tx) = (shared.clone(), tx.clone());
+        std::thread::spawn(move || {
+            let result = crate::elevate::run(id, window, &sh, rx, &answer_tx, &ctx);
+            if let Ok(mut s) = sh.lock() {
+                s.exited = result.is_ok();
+                s.status = Status::Closed(result.err().unwrap_or_else(|| "Kabuk kapandı".into()));
+            }
+            ctx.request_repaint();
+        });
+        Session { shared, tx, reply_tx, size: (rows, cols) }
+    }
+
+    #[cfg(not(windows))]
+    pub fn admin(_id: &'static str, _window: isize, scrollback: usize, _ctx: egui::Context) -> Self {
+        let (rows, cols) = (24, 80);
+        let shared = Self::new_shared(rows, cols, scrollback);
+        if let Ok(mut s) = shared.lock() {
+            s.status = Status::Closed("Yönetici terminali yalnız Windows'ta açılır".into());
+        }
+        Session { shared, tx: unbounded_channel().0, reply_tx: mpsc::channel().0, size: (rows, cols) }
     }
 
     pub fn send(&self, bytes: Vec<u8>) {
@@ -466,7 +496,7 @@ async fn ssh_task(
 /// Feed program output into the screen and build the answers to terminal queries
 /// (cursor position, status, device attributes) that the screen parser doesn't answer itself.
 /// Windows' console layer asks for the cursor position at start and waits for the answer.
-fn feed(sh: &Arc<Mutex<Shared>>, data: &[u8]) -> Vec<u8> {
+pub(crate) fn feed(sh: &Arc<Mutex<Shared>>, data: &[u8]) -> Vec<u8> {
     let Ok(mut s) = sh.lock() else { return Vec::new() };
     s.bytes_in += data.len() as u64;
     let joined;
@@ -522,15 +552,15 @@ fn feed(sh: &Arc<Mutex<Shared>>, data: &[u8]) -> Vec<u8> {
 
 // ---------- local shell ----------
 
-fn start_local(
-    shell: &str,
-    rows: u16,
-    cols: u16,
-    sh: Arc<Mutex<Shared>>,
-    mut rx: UnboundedReceiver<Cmd>,
-    answer_tx: UnboundedSender<Cmd>,
-    ctx: egui::Context,
-) -> Result<(), String> {
+/// A shell started in a new console of its own.
+pub(crate) struct LocalShell {
+    pub child: Box<dyn portable_pty::Child + Send + Sync>,
+    pub master: Box<dyn portable_pty::MasterPty + Send>,
+    pub reader: Box<dyn Read + Send>,
+    pub writer: Box<dyn Write + Send>,
+}
+
+pub(crate) fn spawn_shell(shell: &str, rows: u16, cols: u16) -> Result<LocalShell, String> {
     use portable_pty::{CommandBuilder, PtySize, native_pty_system};
     let pty = native_pty_system();
     let pair = pty
@@ -556,12 +586,25 @@ fn start_local(
         cmd.cwd(home);
     }
     cmd.env("TERM", TERM_TYPE);
-    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-    let mut killer = child.clone_killer();
+    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let master = pair.master;
+    let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    Ok(LocalShell { child, master: pair.master, reader, writer })
+}
+
+fn start_local(
+    shell: &str,
+    rows: u16,
+    cols: u16,
+    sh: Arc<Mutex<Shared>>,
+    mut rx: UnboundedReceiver<Cmd>,
+    answer_tx: UnboundedSender<Cmd>,
+    ctx: egui::Context,
+) -> Result<(), String> {
+    use portable_pty::PtySize;
+    let LocalShell { mut child, master, mut reader, mut writer } = spawn_shell(shell, rows, cols)?;
+    let mut killer = child.clone_killer();
     if let Ok(mut s) = sh.lock() {
         s.status = Status::Connected;
     }

@@ -33,6 +33,7 @@ impl App {
                                 }
                                 _ => (typed.to_string(), store::DEFAULT_PORT),
                             };
+                            self.drop_new_logo();
                             self.host_editor = Some((
                                 Host {
                                     address,
@@ -48,6 +49,7 @@ impl App {
                 }
             }
             if ui.button("➕ Yeni sunucu").clicked() {
+                self.drop_new_logo();
                 self.host_editor = Some((
                     Host { port: store::DEFAULT_PORT, color: self.store.hosts.len() % HOST_COLORS.len(), ..Default::default() },
                     String::new(),
@@ -64,39 +66,51 @@ impl App {
             empty_state(ui, "🖥", "Henüz sunucu yok", "“Yeni sunucu” ile ekleyin ya da yukarıya kullanıcı@adres yazın.");
             return;
         }
-        let mut groups: Vec<String> = Vec::new();
-        for h in &hosts {
-            if !groups.contains(&h.group) {
-                groups.push(h.group.clone());
-            }
-        }
-        groups.sort_by_key(|g| (g.is_empty(), g.to_lowercase()));
         let mut action: Option<(u8, Host)> = None;
+        let mut logo: Option<(String, bool)> = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for g in &groups {
-                let title = if g.is_empty() { "Sunucular".to_string() } else { g.clone() };
-                let count = hosts.iter().filter(|h| &h.group == g).count();
-                ui.label(RichText::new(format!("{title}  ·  {count}")).size(13.0).color(MUTED).strong());
-                ui.add_space(6.0);
-                let avail = ui.available_width();
-                let per_row = ((avail + 12.0) / 272.0).floor().max(1.0) as usize;
-                let card_w = (avail - 12.0 * (per_row as f32 - 1.0)) / per_row as f32;
-                let group_hosts: Vec<&Host> = hosts.iter().filter(|h| &h.group == g).collect();
-                for row in group_hosts.chunks(per_row) {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        for h in row {
-                            let sel = self.selected_host == Some(h.id);
-                            if let Some(a) = host_card(ui, h, card_w, sel) {
-                                action = Some((a, (*h).clone()));
+            // Remote Desktop on top, SSH below; inside each, the groups.
+            for (kind, key, name) in [(HostKind::Rdp, "rdp", "Uzak Masaüstü (RDP)"), (HostKind::Ssh, "ssh", "SSH")] {
+                let of_kind: Vec<&Host> = hosts.iter().filter(|h| h.kind == kind).collect();
+                if of_kind.is_empty() {
+                    continue;
+                }
+                self.heading(ui, key, name, of_kind.len(), true, &mut logo);
+                let mut groups: Vec<&str> = of_kind.iter().map(|h| h.group.trim()).collect();
+                // Hosts without a group come first, right under the heading.
+                groups.sort_by_key(|g| (!g.is_empty(), g.to_lowercase(), g.to_string()));
+                groups.dedup();
+                for g in groups {
+                    let group_hosts: Vec<&Host> = of_kind.iter().filter(|h| h.group.trim() == g).copied().collect();
+                    if !g.is_empty() {
+                        self.heading(ui, &format!("{key}/{g}"), g, group_hosts.len(), false, &mut logo);
+                    }
+                    let avail = ui.available_width();
+                    let per_row = ((avail + 12.0) / 272.0).floor().max(1.0) as usize;
+                    let card_w = (avail - 12.0 * (per_row as f32 - 1.0)) / per_row as f32;
+                    for row in group_hosts.chunks(per_row) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            for h in row {
+                                let sel = self.selected_host == Some(h.id);
+                                let logo = self.host_logo(&ctx, h.id);
+                                if let Some(a) = host_card(ui, h, logo.as_ref(), card_w, sel) {
+                                    action = Some((a, (*h).clone()));
+                                }
                             }
-                        }
-                    });
+                        });
+                        ui.add_space(8.0);
+                    }
                     ui.add_space(8.0);
                 }
-                ui.add_space(14.0);
+                ui.add_space(18.0);
             }
         });
+        match logo {
+            Some((key, true)) => self.pick_logo(&ctx, key),
+            Some((key, false)) => self.remove_logo(&key),
+            None => {}
+        }
         if let Some((a, h)) = action {
             match a {
                 0 => self.selected_host = Some(h.id),
@@ -107,8 +121,10 @@ impl App {
                     let mut c = h.clone();
                     c.id = self.store.new_id();
                     c.label = format!("{} (kopya)", h.title());
+                    let id = c.id;
                     self.store.hosts.push(c);
                     self.store.save();
+                    self.copy_host_logo(h.id, id);
                 }
                 5 => self.ask_delete(Confirm::Host(h.id), format!("“{}” sunucusu silinsin mi?", h.title())),
                 _ => {}
@@ -154,7 +170,7 @@ impl App {
         });
         ui.add_space(10.0);
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(RichText::new("Bağlantı türü").color(MUTED).size(12.0));
+            ui.label(RichText::new("Bağlantı türü").color(pal().muted).size(12.0));
             ui.horizontal(|ui| {
                 let before = h.kind;
                 ui.selectable_value(&mut h.kind, HostKind::Ssh, "SSH");
@@ -172,7 +188,7 @@ impl App {
             field(ui, "Adres", &mut h.address, "192.168.1.10 ya da sunucu.com");
             field(ui, "Etiket", &mut h.label, "Web sunucusu");
             field(ui, "Grup", &mut h.group, "Üretim");
-            ui.label(RichText::new("Port").color(MUTED).size(12.0));
+            ui.label(RichText::new("Port").color(pal().muted).size(12.0));
             ui.add(egui::DragValue::new(&mut h.port).range(1..=65535));
             ui.add_space(6.0);
             if h.is_rdp() {
@@ -180,7 +196,7 @@ impl App {
             } else {
                 field(ui, "Kullanıcı adı", &mut h.username, "root");
             }
-            ui.label(RichText::new("Parola").color(MUTED).size(12.0));
+            ui.label(RichText::new("Parola").color(pal().muted).size(12.0));
             let hint = if h.password_enc.is_empty() { "Boş bırakılırsa bağlanırken sorulur" } else { "Kayıtlı (değiştirmek için yazın)" };
             ui.add(egui::TextEdit::singleline(&mut pw).password(true).hint_text(hint).desired_width(f32::INFINITY));
             if !h.password_enc.is_empty() && ui.small_button("Kayıtlı parolayı sil").clicked() {
@@ -188,13 +204,13 @@ impl App {
             }
             if h.is_rdp() {
                 ui.label(
-                    RichText::new("Windows'un Uzak Masaüstü programı açılır. Parola kayıtlıysa Windows tekrar sormaz.")
-                        .color(MUTED)
+                    RichText::new("Bir sekmede açılır. Parola kayıtlıysa yeniden sorulmaz.")
+                        .color(pal().muted)
                         .size(12.0),
                 );
             } else {
                 ui.add_space(6.0);
-                ui.label(RichText::new("Anahtar").color(MUTED).size(12.0));
+                ui.label(RichText::new("Anahtar").color(pal().muted).size(12.0));
                 let current = h.key_id.and_then(|id| keys.iter().find(|k| k.id == id)).map(|k| k.label.clone()).unwrap_or("Yok".into());
                 egui::ComboBox::from_id_salt("hostkey").selected_text(current).width(ui.available_width()).show_ui(ui, |ui| {
                     ui.selectable_value(&mut h.key_id, None, "Yok");
@@ -204,13 +220,15 @@ impl App {
                 });
             }
             ui.add_space(6.0);
-            ui.label(RichText::new("Renk").color(MUTED).size(12.0));
+            self.host_logo_field(ui, &h);
+            ui.add_space(6.0);
+            ui.label(RichText::new("Renk").color(pal().muted).size(12.0));
             ui.horizontal(|ui| {
                 for (i, c) in HOST_COLORS.iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                     ui.painter().rect_filled(r, 6.0, *c);
                     if h.color == i {
-                        ui.painter().rect_stroke(r.expand(2.0), 7.0, Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
+                        ui.painter().rect_stroke(r.expand(2.0), 7.0, Stroke::new(2.0, pal().text), egui::StrokeKind::Outside);
                     }
                     if resp.clicked() {
                         h.color = i;
@@ -229,7 +247,7 @@ impl App {
             });
             if h.id != 0 {
                 ui.add_space(8.0);
-                if ui.add(egui::Button::new(RichText::new("🗑 Sil").color(DANGER))).clicked() {
+                if ui.add(egui::Button::new(RichText::new("🗑 Sil").color(pal().danger))).clicked() {
                     delete = true;
                 }
             }
@@ -249,6 +267,7 @@ impl App {
             if h.id == 0 {
                 h.id = self.store.new_id();
                 self.store.hosts.push(h.clone());
+                self.adopt_new_logo(h.id);
             } else if let Some(x) = self.store.hosts.iter_mut().find(|x| x.id == h.id) {
                 *x = h.clone();
             }
@@ -286,7 +305,7 @@ impl App {
             card_frame().show(ui, |ui| {
                 field(ui, "Etiket", &mut k.label, "Kişisel anahtar");
                 field(ui, "Dosya yolu", &mut k.path, "C:\\Users\\ben\\.ssh\\id_ed25519");
-                ui.label(RichText::new("Parola (varsa)").color(MUTED).size(12.0));
+                ui.label(RichText::new("Parola (varsa)").color(pal().muted).size(12.0));
                 ui.add(egui::TextEdit::singleline(&mut pass).password(true).desired_width(f32::INFINITY));
                 ui.horizontal(|ui| {
                     if ui.add(accent_button("Kaydet")).clicked() && !k.path.trim().is_empty() {
@@ -378,7 +397,7 @@ impl App {
             let mut keep = true;
             card_frame().show(ui, |ui| {
                 field(ui, "Etiket", &mut f.label, "Veritabanı tüneli");
-                ui.label(RichText::new("Sunucu").color(MUTED).size(12.0));
+                ui.label(RichText::new("Sunucu").color(pal().muted).size(12.0));
                 let cur = f.host_id.and_then(|id| hosts.iter().find(|h| h.id == id)).map(|h| h.title()).unwrap_or("Seçin".into());
                 egui::ComboBox::from_id_salt("fwdhost").selected_text(cur).show_ui(ui, |ui| {
                     for h in &hosts {
@@ -481,7 +500,7 @@ impl App {
             let mut keep = true;
             card_frame().show(ui, |ui| {
                 field(ui, "Ad", &mut s.name, "Disk durumu");
-                ui.label(RichText::new("Komut").color(MUTED).size(12.0));
+                ui.label(RichText::new("Komut").color(pal().muted).size(12.0));
                 ui.add(egui::TextEdit::multiline(&mut s.script).code_editor().desired_rows(4).desired_width(f32::INFINITY));
                 ui.horizontal(|ui| {
                     if ui.add(accent_button("Kaydet")).clicked() && !s.script.trim().is_empty() {
@@ -605,7 +624,7 @@ impl App {
             for i in range {
                 let l = &logs[logs.len() - 1 - i];
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&l.time).color(MUTED).monospace());
+                    ui.label(RichText::new(&l.time).color(pal().muted).monospace());
                     ui.label(RichText::new(&l.host).strong());
                     ui.label(&l.message);
                 });
@@ -627,6 +646,8 @@ impl App {
                 match what {
                     Confirm::Host(id) => {
                         self.store.hosts.retain(|x| x.id != id);
+                        self.forget_host_shortcut(id);
+                        self.remove_host_logo(id);
                         if self.host_editor.as_ref().is_some_and(|(h, _)| h.id == id) {
                             self.host_editor = None;
                         }

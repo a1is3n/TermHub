@@ -44,12 +44,12 @@ impl App {
             let mut run = None;
             egui::Panel::right("snips")
                 .exact_size(240.0)
-                .frame(Frame::new().fill(SIDEBAR).inner_margin(Margin::same(12)))
+                .frame(Frame::new().fill(pal().sidebar).inner_margin(Margin::same(12)))
                 .show(ui, |ui| {
                     ui.label(RichText::new("Komut parçaları").strong());
                     ui.add_space(8.0);
                     if self.store.snippets.is_empty() {
-                        ui.label(RichText::new("Kasa > Komut Parçaları bölümünden ekleyin.").color(MUTED));
+                        ui.label(RichText::new("Kasa > Komut Parçaları bölümünden ekleyin.").color(pal().muted));
                     }
                     for s in &self.store.snippets {
                         let r = ui.add_sized([ui.available_width(), 30.0], egui::Button::new(format!("▶  {}", s.name)));
@@ -76,6 +76,7 @@ impl App {
             v.sort_by_key(|h| h.title().to_lowercase());
             v
         };
+        let split_keys = [self.keys_for("split-right"), self.keys_for("split-down")];
         let pw_input = &mut self.pw_input;
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let Some(Tab { kind: TabKind::Term(tt), .. }) = self.tabs.get_mut(i) else { return };
@@ -93,7 +94,7 @@ impl App {
                         && let Some((ratio, down, area)) = tt.layout.node_mut(full, 1, path) {
                             *ratio = if down { (p.y - area.top()) / area.height() } else { (p.x - area.left()) / area.width() }.clamp(0.1, 0.9);
                         }
-                let col = if d.hovered() || d.dragged() { ACCENT } else { CARD_HOVER };
+                let col = if d.hovered() || d.dragged() { pal().accent } else { pal().card_hover };
                 let line = if down { Vec2::new(divider.width(), 2.0) } else { Vec2::new(2.0, divider.height()) };
                 ui.painter().rect_filled(egui::Rect::from_center_size(divider.center(), line), 0.0, col);
                 let _ = d.on_hover_cursor(if down { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal });
@@ -112,7 +113,7 @@ impl App {
                     match &mut tt.panes[k] {
                         None => {
                             // Choose where this pane connects.
-                            ui.painter().rect_filled(rect, 0.0, theme::MAIN);
+                            ui.painter().rect_filled(rect, 0.0, pal().main);
                             ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink(18.0)), |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new("Nereye bağlanılsın?").size(16.0).strong());
@@ -136,7 +137,7 @@ impl App {
                                         }
                                     }
                                     if hosts.is_empty() {
-                                        ui.label(RichText::new("Kayıtlı sunucu yok; Kasa > Sunucular'dan ekleyin.").color(MUTED));
+                                        ui.label(RichText::new("Kayıtlı sunucu yok; Kasa > Sunucular'dan ekleyin.").color(pal().muted));
                                     }
                                 });
                             });
@@ -145,6 +146,7 @@ impl App {
                             let status = pane.session.status();
                             match &status {
                                 Status::Connected | Status::Closed(_) => {
+                                    pane.view.split_keys.clone_from(&split_keys);
                                     if pane.view.show(ui, &mut pane.session, scheme, term_font.clone()) && n > 1 && !focused_pane {
                                         focus_to = Some(k);
                                     }
@@ -156,20 +158,23 @@ impl App {
                                     }
                                 }
                                 _ => {
-                                    let addr = pane.target.as_ref().map(|t| t.address.clone()).unwrap_or_default();
+                                    let text = match &pane.target {
+                                        Some(t) => format!("{} bağlanıyor…", t.address),
+                                        None => "Windows izni bekleniyor…".to_string(),
+                                    };
                                     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                                         ui.centered_and_justified(|ui| {
-                                            ui.label(RichText::new(format!("{addr} bağlanıyor…")).color(MUTED).size(16.0));
+                                            ui.label(RichText::new(text).color(pal().muted).size(16.0));
                                         });
                                     });
                                 }
                             }
                             if let Status::Closed(msg) = &status {
                                 let bar = egui::Rect::from_min_size(rect.left_bottom() - Vec2::new(0.0, 48.0), Vec2::new(rect.width(), 48.0));
-                                ui.painter().rect_filled(bar, 0.0, CARD);
+                                ui.painter().rect_filled(bar, 0.0, pal().card);
                                 ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink2(Vec2::new(14.0, 8.0))), |ui| {
                                     ui.horizontal_centered(|ui| {
-                                        ui.label(RichText::new(format!("⚠ {msg}")).color(TEXT));
+                                        ui.label(RichText::new(format!("⚠ {msg}")).color(pal().text));
                                         let label = if pane.target.is_some() { "↻ Yeniden bağlan" } else { "↻ Yeniden başlat" };
                                         if ui.add(accent_button(label)).clicked() {
                                             reconnect = Some(k);
@@ -191,7 +196,7 @@ impl App {
                         }
                     }
                     if n > 1 && focused_pane {
-                        ui.painter().rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(1.5, ACCENT.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(1.5, pal().accent.gamma_multiply(0.7)), egui::StrokeKind::Inside);
                     }
                 });
             }

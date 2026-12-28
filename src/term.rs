@@ -16,6 +16,8 @@ pub struct TermView {
     pub split_request: Option<bool>,
     /// Set from the right-click menu: close this pane.
     pub close_request: bool,
+    /// The shortcuts for splitting right and down, shown in that menu.
+    pub split_keys: [String; 2],
     /// What has been typed on the current command line (None once it can't be followed,
     /// e.g. after arrow keys), for the history suggestion.
     line: Option<String>,
@@ -34,6 +36,7 @@ impl Default for TermView {
             want_focus: true,
             split_request: None,
             close_request: false,
+            split_keys: Default::default(),
             line: Some(String::new()),
             ghost: None,
             uid: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -591,11 +594,11 @@ impl TermView {
                 ui.close();
             }
             ui.separator();
-            if ui.button("◨  Sağa böl   (Ctrl+Shift+D)").clicked() {
+            if ui.add(egui::Button::new("◨  Sağa böl").shortcut_text(self.split_keys[0].as_str())).clicked() {
                 self.split_request = Some(false);
                 ui.close();
             }
-            if ui.button("⬓  Aşağı böl   (Ctrl+Shift+E)").clicked() {
+            if ui.add(egui::Button::new("⬓  Aşağı böl").shortcut_text(self.split_keys[1].as_str())).clicked() {
                 self.split_request = Some(true);
                 ui.close();
             }
